@@ -1,7 +1,7 @@
 name: Build Android APK (arm64-v8a)
 
 on:
-  workflow_dispatch: # Solo ejecución manual desde Actions
+  workflow_dispatch:
 
 jobs:
   build:
@@ -11,7 +11,6 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
-      # 1. Configurar Java 17 para Gradle
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
@@ -19,16 +18,21 @@ jobs:
           distribution: 'temurin'
           cache: 'gradle'
 
-      # 2. Compilar el APK solo para arm64-v8a
       - name: Build APK (arm64-v8a)
         run: |
           chmod +x ./gradlew
-          ./gradlew assembleDebug -Pandroid.injected.build.abi=arm64-v8a
+          ./gradlew assembleDebug -Pandroid.injected.build.abi=arm64-v8a --info
 
-      # 3. Buscar en todas las subcarpetas de outputs/apk y subirlo
+      - name: Buscar archivos generados (Diagnóstico)
+        run: |
+          echo "=== Buscando APKs en todo el repositorio ==="
+          find . -name "*.apk"
+          echo "=== Contenido de app/build/outputs ==="
+          ls -la app/build/outputs/ || true
+
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: Face-debug-arm64-v8a
-          path: app/build/outputs/apk/**/*.apk
+          path: "**/*.apk"
           if-no-files-found: error
