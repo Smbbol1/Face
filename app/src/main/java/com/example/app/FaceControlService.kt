@@ -3,6 +3,8 @@ package com.example.app
 import android.Manifest
 import android.accessibilityservice.AccessibilityService
 import android.content.pm.PackageManager
+import android.os.Handler
+import android.os.Looper
 import android.view.accessibility.AccessibilityEvent
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
@@ -24,6 +26,8 @@ class FaceControlService : AccessibilityService(), LifecycleOwner {
 
     private lateinit var lifecycleRegistry: LifecycleRegistry
     private lateinit var cameraExecutor: ExecutorService
+    private lateinit var overlayManager: FloatingOverlayManager
+    private val uiHandler = Handler(Looper.getMainLooper())
     private var lastTriggerTime = 0L
 
     companion object {
@@ -39,6 +43,7 @@ class FaceControlService : AccessibilityService(), LifecycleOwner {
         lifecycleRegistry = LifecycleRegistry(this)
         lifecycleRegistry.currentState = Lifecycle.State.CREATED
         cameraExecutor = Executors.newSingleThreadExecutor()
+        overlayManager = FloatingOverlayManager(this)
     }
 
     override fun onServiceConnected() {
@@ -46,7 +51,21 @@ class FaceControlService : AccessibilityService(), LifecycleOwner {
         isRunning = true
         lifecycleRegistry.currentState = Lifecycle.State.STARTED
         lifecycleRegistry.currentState = Lifecycle.State.RESUMED
+        overlayManager.show()
         startFrontCameraAnalysis()
+    }
+
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        if (event?.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            val pkg = event.packageName?.toString() ?: return
+            if (pkg == packageName || pkg == "com.android.systemui") return
+            val targetPkg = GesturePrefs.getTargetPackage(this)
+            if (pkg == targetPkg) {
+                overlayManager.show()
+            } else {
+                overlayManager.hide()
+            }
+        }
     }
 
     private fun startFrontCameraAnalysis() {
@@ -85,6 +104,7 @@ class FaceControlService : AccessibilityService(), LifecycleOwner {
     }
 
     private fun evaluateFace(face: Face) {
+        if (overlayManager.isPausedByUser) return
         val now = System.currentTimeMillis()
         if (now - lastTriggerTime < GesturePrefs.getCooldownMs(this)) return
 
@@ -114,16 +134,28 @@ class FaceControlService : AccessibilityService(), LifecycleOwner {
                 lastTriggerTime = now
                 lastDetectedLabel = "${detected.label} -> ${action.label}"
                 onGestureListener?.invoke(lastDetectedLabel)
+                val arrow = when (detected) {
+                    GesturePrefs.FaceGesture.HEAD_UP -> "▲"
+                    GesturePrefs.FaceGesture.HEAD_DOWN -> "▼"
+                    GesturePrefs.FaceGesture.HEAD_LEFT -> "◀"
+                    GesturePrefs.FaceGesture.HEAD_RIGHT -> "▶"
+                    GesturePrefs.FaceGesture.TILT_LEFT -> "↶"
+                    GesturePrefs.FaceGesture.TILT_RIGHT -> "↷"
+                    GesturePrefs.FaceGesture.BLINK_BOTH -> "◉"
+                    GesturePrefs.FaceGesture.SMILE -> "★"
+                }
+                overlayManager.updateDirection(arrow, true)
+                uiHandler.postDelayed({ overlayManager.updateDirection("●", false) }, 650L)
                 FaceActionExecutor.execute(this, action)
             }
         }
     }
 
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
     override fun onInterrupt() = Unit
 
     override fun onDestroy() {
         isRunning = false
+        overlayManager.hide()
         lifecycleRegistry.currentState = Lifecycle.State.DESTROYED
         cameraExecutor.shutdown()
         super.onDestroy()

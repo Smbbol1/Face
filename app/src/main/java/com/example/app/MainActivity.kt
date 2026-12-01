@@ -4,6 +4,8 @@ import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.view.View
@@ -24,6 +26,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvStatusBadge: TextView
     private lateinit var tvLastGesture: TextView
     private lateinit var btnCamera: MaterialButton
+    private lateinit var btnOverlay: MaterialButton
     private lateinit var btnSelectApp: MaterialButton
 
     private val requestCamera = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
@@ -43,9 +46,24 @@ class MainActivity : AppCompatActivity() {
             requestCamera.launch(Manifest.permission.CAMERA)
         }
 
-        findViewById<MaterialButton>(R.id.btnAccessibilitySettings).setOnClickListener {
+        val btnAcc = findViewById<MaterialButton>(R.id.btnAccessibilitySettings)
+        btnAcc.setOnClickListener {
             startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
         }
+
+        btnOverlay = MaterialButton(this).apply {
+            textSize = 13f
+            cornerRadius = (12 * resources.displayMetrics.density).toInt()
+            setBackgroundColor(Color.parseColor("#263348"))
+            setTextColor(Color.parseColor("#00E5FF"))
+            setOnClickListener {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    val intent = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))
+                    startActivity(intent)
+                }
+            }
+        }
+        (btnAcc.parent as? LinearLayout)?.addView(btnOverlay)
 
         setupSliders()
         setupAppSelector()
@@ -67,7 +85,9 @@ class MainActivity : AppCompatActivity() {
 
     private fun refreshStatus() {
         val camOk = ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+        val ovOk = Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(this)
         btnCamera.text = if (camOk) "Permiso de Cámara Concedido ✓" else "Conceder Permiso de Cámara"
+        btnOverlay.text = if (ovOk) "Ventana Flotante Concedida ✓" else "Permitir Ventana Flotante"
         tvLastGesture.text = "Último gesto: ${FaceControlService.lastDetectedLabel}"
 
         if (FaceControlService.isRunning && camOk) {

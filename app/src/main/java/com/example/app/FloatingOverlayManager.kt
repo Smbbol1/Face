@@ -1,0 +1,256 @@
+package com.example.app
+
+import android.app.AlertDialog
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.PixelFormat
+import android.graphics.RectF
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.view.WindowManager
+import android.widget.LinearLayout
+import android.widget.SeekBar
+import android.widget.TextView
+import kotlin.math.abs
+
+class FloatingOverlayManager(private val context: Context) {
+
+    private val windowManager = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+    private var bubbleView: FaceIndicatorView? = null
+    private var params: WindowManager.LayoutParams? = null
+    private val handler = Handler(Looper.getMainLooper())
+    var isPausedByUser = false
+
+    fun show() {
+        if (bubbleView != null) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(context)) return
+
+        val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+        } else {
+            @Suppress("DEPRECATION")
+            WindowManager.LayoutParams.TYPE_PHONE
+        }
+
+        val sizePx = (74 * context.resources.displayMetrics.density).toInt()
+        params = WindowManager.LayoutParams(
+            sizePx, sizePx, type,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = 24
+            y = 260
+        }
+
+        bubbleView = FaceIndicatorView(context).apply {
+            setupTouchAndLongPress(this)
+        }
+
+        try {
+            windowManager.addView(bubbleView, params)
+        } catch (_: Exception) {
+            bubbleView = null
+        }
+    }
+
+    fun hide() {
+        bubbleView?.let {
+            try { windowManager.removeView(it) } catch (_: Exception) {}
+        }
+        bubbleView = null
+    }
+
+    fun updateDirection(arrow: String, activeColor: Boolean) {
+        handler.post {
+            bubbleView?.setDirection(arrow, activeColor, isPausedByUser)
+        }
+    }
+
+private fun setupTouchAndLongPress(view: FaceIndicatorView) {
+        var initX = 0
+        var initY = 0
+        var touchX = 0f
+        var touchY = 0f
+        var moved = false
+        val longPressRunnable = Runnable {
+            if (!moved) showQuickSettingsDialog()
+        }
+
+        view.setOnTouchListener { _, event ->
+            val p = params ?: return@setOnTouchListener false
+            when (event.action) {
+                MotionEvent.ACTION_DOWN -> {
+                    initX = p.x
+                    initY = p.y
+                    touchX = event.rawX
+                    touchY = event.rawY
+                    moved = false
+                    handler.postDelayed(longPressRunnable, 750L)
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = (event.rawX - touchX).toInt()
+                    val dy = (event.rawY - touchY).toInt()
+                    if (abs(dx) > 12 || abs(dy) > 12) {
+                        moved = true
+                        handler.removeCallbacks(longPressRunnable)
+                    }
+                    p.x = initX + dx
+                    p.y = initY + dy
+                    try { windowManager.updateViewLayout(view, p) } catch (_: Exception) {}
+                    true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    handler.removeCallbacks(longPressRunnable)
+                    true
+                }
+                else -> false
+            }
+        }
+    }
+
+    private fun showQuickSettingsDialog() {
+        val box = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.parseColor("#0F172A"))
+            setPadding(44, 36, 44, 36)
+        }
+
+        val tvTitle = TextView(context).apply {
+            text = "FacePilot - Ajuste Rápido"
+            setTextColor(Color.parseColor("#00E5FF"))
+            textSize = 18f
+        }
+
+        val curAngle = GesturePrefs.getAngleThreshold(context).toInt()
+        val tvAngle = TextView(context).apply {
+            text = "Sensibilidad (Ángulo): ${curAngle}°"
+            setTextColor(Color.WHITE)
+            setPadding(0, 24, 0, 8)
+        }
+        val seekAngle = SeekBar(context).apply {
+            max = 22
+            progress = (curAngle - 8).coerceIn(0, 22)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
+                    val valDeg = p + 8
+                    tvAngle.text = "Sensibilidad (Ángulo): ${valDeg}°"
+                    GesturePrefs.setAngleThreshold(context, valDeg.toFloat())
+                }
+                override fun onStartTrackingTouch(sb: SeekBar?) = Unit
+                override fun onStopTrackingTouch(sb: SeekBar?) = Unit
+            })
+        }
+
+        val curCd = GesturePrefs.getCooldownMs(context)
+        val tvCd = TextView(context).apply {
+            text = "Pausa entre gestos: ${String.format("%.1f", curCd / 1000f)} s"
+            setTextColor(Color.WHITE)
+            setPadding(0, 20, 0, 8)
+        }
+        val seekCd = SeekBar(context).apply {
+            max = 25
+            progress = ((curCd - 500L) / 100L).toInt().coerceIn(0, 25)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
+                    val ms = 500L + (p * 100L)
+                    tvCd.text = "Pausa entre gestos: ${String.format("%.1f", ms / 1000f)} s"
+                    GesturePrefs.setCooldownMs(context, ms)
+                }
+                override fun onStartTrackingTouch(sb: SeekBar?) = Unit
+                override fun onStopTrackingTouch(sb: SeekBar?) = Unit
+            })
+        }
+
+        box.addView(tvTitle)
+        box.addView(tvAngle)
+        box.addView(seekAngle)
+        box.addView(tvCd)
+        box.addView(seekCd)
+
+        val dialog = AlertDialog.Builder(context)
+            .setView(box)
+            .setPositiveButton("Listo", null)
+            .setNeutralButton(if (isPausedByUser) "Reanudar Control" else "Pausar Control") { _, _ ->
+                isPausedByUser = !isPausedByUser
+                updateDirection(if (isPausedByUser) "II" else "●", false)
+            }
+            .create()
+
+        val winType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+        } else {
+            @Suppress("DEPRECATION")
+            WindowManager.LayoutParams.TYPE_PHONE
+        }
+        dialog.window?.setType(winType)
+        dialog.show()
+    }
+
+    private class FaceIndicatorView(context: Context) : View(context) {
+        private var arrowText = "●"
+        private var isTriggered = false
+        private var isPaused = false
+
+        private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            color = Color.argb(135, 15, 23, 42)
+        }
+        private val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 6f
+            color = Color.argb(190, 0, 229, 255)
+        }
+        private val facePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 4f
+            color = Color.argb(170, 248, 250, 252)
+        }
+        private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            textAlign = Paint.Align.CENTER
+            textSize = 44f
+            isFakeBoldText = true
+            color = Color.parseColor("#00E5FF")
+        }
+
+        fun setDirection(arrow: String, triggered: Boolean, paused: Boolean) {
+            arrowText = arrow
+            isTriggered = triggered
+            isPaused = paused
+            invalidate()
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val cx = width / 2f
+            val cy = height / 2f
+            val r = (width / 2f) - 8f
+
+            ringPaint.color = when {
+                isPaused -> Color.argb(190, 239, 68, 68)
+                isTriggered -> Color.argb(235, 16, 185, 129)
+                else -> Color.argb(180, 0, 229, 255)
+            }
+            textPaint.color = ringPaint.color
+
+            canvas.drawCircle(cx, cy, r, bgPaint)
+            canvas.drawCircle(cx, cy, r, ringPaint)
+
+            val faceRect = RectF(cx - r * 0.48f, cy - r * 0.56f, cx + r * 0.48f, cy + r * 0.56f)
+            canvas.drawRoundRect(faceRect, r * 0.4f, r * 0.4f, facePaint)
+            canvas.drawCircle(cx - r * 0.18f, cy - r * 0.14f, 4f, facePaint)
+            canvas.drawCircle(cx + r * 0.18f, cy - r * 0.14f, 4f, facePaint)
+
+            val yPos = cy + r * 0.36f
+            canvas.drawText(arrowText, cx, yPos, textPaint)
+        }
+    }
+}
