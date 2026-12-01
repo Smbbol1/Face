@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">Mi aplicación</string>
+    <string name="placeholder_message">Base nativa lista para añadir funciones y diseño.</string>
+</resources>
