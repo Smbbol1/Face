@@ -18,21 +18,16 @@ jobs:
           distribution: 'temurin'
           cache: 'gradle'
 
-      - name: Build APK (arm64-v8a)
+      # Compilación estándar para que Gradle firme el APK correctamente
+      - name: Build Signed Debug APK
         run: |
           chmod +x ./gradlew
-          ./gradlew assembleDebug -Pandroid.injected.build.abi=arm64-v8a --info
+          ./gradlew assembleDebug
 
-      - name: Buscar archivos generados (Diagnóstico)
-        run: |
-          echo "=== Buscando APKs en todo el repositorio ==="
-          find . -name "*.apk"
-          echo "=== Contenido de app/build/outputs ==="
-          ls -la app/build/outputs/ || true
-
+      # Subir únicamente el APK final firmado (nunca el de intermediates)
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: Face-debug-arm64-v8a
-          path: "**/*.apk"
+          path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
