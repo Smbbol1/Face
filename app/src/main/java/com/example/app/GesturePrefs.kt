@@ -48,6 +48,13 @@ object GesturePrefs {
         ctx.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE).edit().putLong("cooldown_ms", value).apply()
     }
 
+    fun isControlEnabled(ctx: Context): Boolean =
+        ctx.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE).getBoolean("control_enabled", true)
+
+    fun setControlEnabled(ctx: Context, enabled: Boolean) {
+        ctx.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE).edit().putBoolean("control_enabled", enabled).apply()
+    }
+
     fun getAction(ctx: Context, gesture: FaceGesture): FaceAction {
         val id = ctx.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
             .getInt(gesture.key, gesture.defaultAction.id)

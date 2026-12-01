@@ -25,8 +25,43 @@ class FloatingOverlayManager(private val context: Context) {
     private val windowManager = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     private var bubbleView: FaceIndicatorView? = null
     private var params: WindowManager.LayoutParams? = null
+    private var promptDialog: AlertDialog? = null
     private val handler = Handler(Looper.getMainLooper())
     var isPausedByUser = false
+
+    fun showEnablePrompt(appName: String, onConfirm: () -> Unit) {
+        handler.post {
+            if (promptDialog?.isShowing == true) return@post
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(context)) return@post
+
+            val d = AlertDialog.Builder(context)
+                .setTitle("FacePilot")
+                .setMessage("Abriste $appName. ¿Deseas habilitar el control facial?")
+                .setPositiveButton("Sí, habilitar") { _, _ ->
+                    promptDialog = null
+                    onConfirm()
+                }
+                .setNegativeButton("No") { _, _ ->
+                    promptDialog = null
+                }
+                .setOnDismissListener { promptDialog = null }
+                .create()
+
+            val winType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+            } else {
+                @Suppress("DEPRECATION")
+                WindowManager.LayoutParams.TYPE_PHONE
+            }
+            d.window?.setType(winType)
+            promptDialog = d
+            try {
+                d.show()
+            } catch (_: Exception) {
+                promptDialog = null
+            }
+        }
+    }
 
     fun show() {
         if (bubbleView != null) return

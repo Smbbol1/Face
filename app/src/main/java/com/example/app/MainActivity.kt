@@ -27,6 +27,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvLastGesture: TextView
     private lateinit var btnCamera: MaterialButton
     private lateinit var btnOverlay: MaterialButton
+    private lateinit var btnToggleControl: MaterialButton
     private lateinit var btnSelectApp: MaterialButton
 
     private val requestCamera = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
@@ -65,6 +66,18 @@ class MainActivity : AppCompatActivity() {
         }
         (btnAcc.parent as? LinearLayout)?.addView(btnOverlay)
 
+        btnToggleControl = MaterialButton(this).apply {
+            textSize = 14f
+            cornerRadius = (12 * resources.displayMetrics.density).toInt()
+            setOnClickListener {
+                val nextState = !GesturePrefs.isControlEnabled(this@MainActivity)
+                GesturePrefs.setControlEnabled(this@MainActivity, nextState)
+                FaceControlService.instance?.applyEnabledState(nextState)
+                refreshStatus()
+            }
+        }
+        (btnAcc.parent as? LinearLayout)?.addView(btnToggleControl)
+
         setupSliders()
         setupAppSelector()
         buildGestureRows()
@@ -86,15 +99,26 @@ class MainActivity : AppCompatActivity() {
     private fun refreshStatus() {
         val camOk = ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
         val ovOk = Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(this)
+        val enabled = GesturePrefs.isControlEnabled(this)
         btnCamera.text = if (camOk) "Permiso de Cámara Concedido ✓" else "Conceder Permiso de Cámara"
         btnOverlay.text = if (ovOk) "Ventana Flotante Concedida ✓" else "Permitir Ventana Flotante"
         tvLastGesture.text = "Último gesto: ${FaceControlService.lastDetectedLabel}"
 
-        if (FaceControlService.isRunning && camOk) {
+        if (enabled) {
+            btnToggleControl.text = "APAGAR CONTROL FACIAL (ENCENDIDO)"
+            btnToggleControl.setBackgroundColor(Color.parseColor("#10B981"))
+            btnToggleControl.setTextColor(Color.parseColor("#0F172A"))
+        } else {
+            btnToggleControl.text = "ENCENDER CONTROL FACIAL (APAGADO)"
+            btnToggleControl.setBackgroundColor(Color.parseColor("#EF4444"))
+            btnToggleControl.setTextColor(Color.parseColor("#F8FAFC"))
+        }
+
+        if (FaceControlService.isRunning && camOk && enabled) {
             tvStatusBadge.text = "ACTIVO"
             tvStatusBadge.setTextColor(ContextCompat.getColor(this, R.color.status_active))
         } else {
-            tvStatusBadge.text = "INACTIVO"
+            tvStatusBadge.text = if (!enabled) "APAGADO" else "INACTIVO"
             tvStatusBadge.setTextColor(ContextCompat.getColor(this, R.color.status_inactive))
         }
     }

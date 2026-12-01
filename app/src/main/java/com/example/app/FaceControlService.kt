@@ -2,6 +2,7 @@ package com.example.app
 
 import android.Manifest
 import android.accessibilityservice.AccessibilityService
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Handler
 import android.os.Looper
@@ -29,8 +30,11 @@ class FaceControlService : AccessibilityService(), LifecycleOwner {
     private lateinit var overlayManager: FloatingOverlayManager
     private val uiHandler = Handler(Looper.getMainLooper())
     private var lastTriggerTime = 0L
+    private var wasInTargetApp = false
+    private var lastPromptedPkg = ""
 
     companion object {
+        var instance: FaceControlService? = null
         var isRunning = false
         var lastDetectedLabel = "Ninguno"
         var onGestureListener: ((String) -> Unit)? = null
@@ -48,22 +52,71 @@ class FaceControlService : AccessibilityService(), LifecycleOwner {
 
     override fun onServiceConnected() {
         super.onServiceConnected()
+        instance = this
         isRunning = true
         lifecycleRegistry.currentState = Lifecycle.State.STARTED
         lifecycleRegistry.currentState = Lifecycle.State.RESUMED
-        overlayManager.show()
+        if (GesturePrefs.isControlEnabled(this)) {
+            overlayManager.show()
+        }
         startFrontCameraAnalysis()
+    }
+
+    fun applyEnabledState(enabled: Boolean) {
+        if (enabled) {
+            overlayManager.isPausedByUser = false
+            overlayManager.show()
+            overlayManager.updateDirection("●", false)
+        } else {
+            overlayManager.hide()
+        }
+    }
+
+    private fun isTargetOrTikTok(pkg: String): Boolean {
+        val targetPkg = GesturePrefs.getTargetPackage(this)
+        if (pkg == targetPkg) return true
+        val tikTokPackages = setOf(
+            "com.zhiliaoapp.musically",
+            "com.zhiliaoapp.musically.go",
+            "com.ss.android.ugc.trill",
+            "com.ss.android.ugc.trill.go"
+        )
+        return targetPkg in tikTokPackages && pkg in tikTokPackages
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event?.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
             val pkg = event.packageName?.toString() ?: return
             if (pkg == packageName || pkg == "com.android.systemui") return
-            val targetPkg = GesturePrefs.getTargetPackage(this)
-            if (pkg == targetPkg) {
-                overlayManager.show()
+            if (pkg.contains("inputmethod") || pkg.contains("keyboard")) return
+
+            val inTarget = isTargetOrTikTok(pkg)
+            val enabled = GesturePrefs.isControlEnabled(this)
+
+            if (inTarget) {
+                wasInTargetApp = true
+                if (enabled) {
+                    overlayManager.show()
+                } else if (lastPromptedPkg != pkg) {
+                    lastPromptedPkg = pkg
+                    val label = if (pkg.endsWith(".go")) "TikTok Lite" else GesturePrefs.getTargetAppName(this)
+                    overlayManager.showEnablePrompt(label) {
+                        GesturePrefs.setControlEnabled(this, true)
+                        applyEnabledState(true)
+                    }
+                }
             } else {
+                lastPromptedPkg = ""
                 overlayManager.hide()
+                if (wasInTargetApp) {
+                    wasInTargetApp = false
+                    if (enabled) {
+                        val homeIntent = Intent(this, MainActivity::class.java).apply {
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                        }
+                        startActivity(homeIntent)
+                    }
+                }
             }
         }
     }
@@ -104,7 +157,7 @@ class FaceControlService : AccessibilityService(), LifecycleOwner {
     }
 
     private fun evaluateFace(face: Face) {
-        if (overlayManager.isPausedByUser) return
+        if (!GesturePrefs.isControlEnabled(this) || overlayManager.isPausedByUser) return
         val now = System.currentTimeMillis()
         if (now - lastTriggerTime < GesturePrefs.getCooldownMs(this)) return
 
@@ -154,6 +207,7 @@ class FaceControlService : AccessibilityService(), LifecycleOwner {
     override fun onInterrupt() = Unit
 
     override fun onDestroy() {
+        instance = null
         isRunning = false
         overlayManager.hide()
         lifecycleRegistry.currentState = Lifecycle.State.DESTROYED
