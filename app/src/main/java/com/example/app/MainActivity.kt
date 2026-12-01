@@ -1,11 +1,160 @@
 package com.example.app
 
-import android.app.Activity
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Color
 import android.os.Bundle
+import android.provider.Settings
+import android.view.View
+import android.widget.AdapterView
+import android.widget.ArrayAdapter
+import android.widget.LinearLayout
+import android.widget.Spinner
+import android.widget.TextView
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
+import com.google.android.material.button.MaterialButton
+import com.google.android.material.slider.Slider
 
-class MainActivity : Activity() {
+class MainActivity : AppCompatActivity() {
+
+    private lateinit var tvStatusBadge: TextView
+    private lateinit var tvLastGesture: TextView
+    private lateinit var btnCamera: MaterialButton
+    private lateinit var btnSelectApp: MaterialButton
+
+    private val requestCamera = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+        refreshStatus()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
+
+        tvStatusBadge = findViewById(R.id.tvStatusBadge)
+        tvLastGesture = findViewById(R.id.tvLastGesture)
+        btnCamera = findViewById(R.id.btnCameraPermission)
+        btnSelectApp = findViewById(R.id.btnSelectTargetApp)
+
+        btnCamera.setOnClickListener {
+            requestCamera.launch(Manifest.permission.CAMERA)
+        }
+
+        findViewById<MaterialButton>(R.id.btnAccessibilitySettings).setOnClickListener {
+            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+        }
+
+        setupSliders()
+        setupAppSelector()
+        buildGestureRows()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        refreshStatus()
+        FaceControlService.onGestureListener = { label ->
+            runOnUiThread { tvLastGesture.text = "Último gesto: $label" }
+        }
+    }
+
+    override fun onPause() {
+        FaceControlService.onGestureListener = null
+        super.onPause()
+    }
+
+    private fun refreshStatus() {
+        val camOk = ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+        btnCamera.text = if (camOk) "Permiso de Cámara Concedido ✓" else "Conceder Permiso de Cámara"
+        tvLastGesture.text = "Último gesto: ${FaceControlService.lastDetectedLabel}"
+
+        if (FaceControlService.isRunning && camOk) {
+            tvStatusBadge.text = "ACTIVO"
+            tvStatusBadge.setTextColor(ContextCompat.getColor(this, R.color.status_active))
+        } else {
+            tvStatusBadge.text = "INACTIVO"
+            tvStatusBadge.setTextColor(ContextCompat.getColor(this, R.color.status_inactive))
+        }
+    }
+
+    private fun setupSliders() {
+        val tvAngle = findViewById<TextView>(R.id.tvAngleLabel)
+        val sliderAngle = findViewById<Slider>(R.id.sliderAngle)
+        val savedAngle = GesturePrefs.getAngleThreshold(this)
+        sliderAngle.value = savedAngle
+        tvAngle.text = "Ángulo de activación: ${savedAngle.toInt()}°"
+        sliderAngle.addOnChangeListener { _, value, _ ->
+            tvAngle.text = "Ángulo de activación: ${value.toInt()}°"
+            GesturePrefs.setAngleThreshold(this, value)
+        }
+
+        val tvCooldown = findViewById<TextView>(R.id.tvCooldownLabel)
+        val sliderCooldown = findViewById<Slider>(R.id.sliderCooldown)
+        val savedCd = GesturePrefs.getCooldownMs(this).toFloat()
+        sliderCooldown.value = savedCd
+        tvCooldown.text = "Pausa entre gestos: ${String.format("%.1f", savedCd / 1000f)} s"
+        sliderCooldown.addOnChangeListener { _, value, _ ->
+            tvCooldown.text = "Pausa entre gestos: ${String.format("%.1f", value / 1000f)} s"
+            GesturePrefs.setCooldownMs(this, value.toLong())
+        }
+    }
+
+    private fun setupAppSelector() {
+        btnSelectApp.text = "App rápida: ${GesturePrefs.getTargetAppName(this)} (Cambiar)"
+        btnSelectApp.setOnClickListener {
+            val pm = packageManager
+            val apps = pm.getInstalledApplications(0)
+                .filter { pm.getLaunchIntentForPackage(it.packageName) != null }
+                .sortedBy { pm.getApplicationLabel(it).toString().lowercase() }
+
+            val names = apps.map { pm.getApplicationLabel(it).toString() }.toTypedArray()
+            AlertDialog.Builder(this)
+                .setTitle("Selecciona la App Rápida")
+                .setItems(names) { _, which ->
+                    val chosen = apps[which]
+                    val label = names[which]
+                    GesturePrefs.setTargetApp(this, chosen.packageName, label)
+                    btnSelectApp.text = "App rápida: $label (Cambiar)"
+                }
+                .show()
+        }
+    }
+
+    private fun buildGestureRows() {
+        val container = findViewById<LinearLayout>(R.id.containerGestures)
+        val actions = GesturePrefs.FaceAction.values()
+        val actionLabels = actions.map { it.label }
+
+        GesturePrefs.FaceGesture.values().forEach { gesture ->
+            val title = TextView(this).apply {
+                text = gesture.label
+                setTextColor(Color.parseColor("#F8FAFC"))
+                textSize = 14f
+                setPadding(0, 14, 0, 4)
+            }
+
+            val spinner = Spinner(this).apply {
+                setBackgroundColor(Color.parseColor("#263348"))
+                setPadding(12, 12, 12, 12)
+            }
+
+            val adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, actionLabels)
+            spinner.adapter = adapter
+            val currentAction = GesturePrefs.getAction(this, gesture)
+            spinner.setSelection(actions.indexOf(currentAction))
+
+            spinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+                override fun onItemSelected(parent: AdapterView<*>?, view: View?, pos: Int, id: Long) {
+                    (view as? TextView)?.setTextColor(Color.parseColor("#00E5FF"))
+                    GesturePrefs.setAction(this@MainActivity, gesture, actions[pos])
+                }
+                override fun onNothingSelected(parent: AdapterView<*>?) = Unit
+            }
+
+            container.addView(title)
+            container.addView(spinner)
+        }
     }
 }

@@ -1,0 +1,131 @@
+package com.example.app
+
+import android.Manifest
+import android.accessibilityservice.AccessibilityService
+import android.content.pm.PackageManager
+import android.view.accessibility.AccessibilityEvent
+import androidx.camera.core.CameraSelector
+import androidx.camera.core.ImageAnalysis
+import androidx.camera.core.ImageProxy
+import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.face.Face
+import com.google.mlkit.vision.face.FaceDetection
+import com.google.mlkit.vision.face.FaceDetector
+import com.google.mlkit.vision.face.FaceDetectorOptions
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+
+class FaceControlService : AccessibilityService(), LifecycleOwner {
+
+    private lateinit var lifecycleRegistry: LifecycleRegistry
+    private lateinit var cameraExecutor: ExecutorService
+    private var lastTriggerTime = 0L
+
+    companion object {
+        var isRunning = false
+        var lastDetectedLabel = "Ninguno"
+        var onGestureListener: ((String) -> Unit)? = null
+    }
+
+    override val lifecycle: Lifecycle get() = lifecycleRegistry
+
+    override fun onCreate() {
+        super.onCreate()
+        lifecycleRegistry = LifecycleRegistry(this)
+        lifecycleRegistry.currentState = Lifecycle.State.CREATED
+        cameraExecutor = Executors.newSingleThreadExecutor()
+    }
+
+    override fun onServiceConnected() {
+        super.onServiceConnected()
+        isRunning = true
+        lifecycleRegistry.currentState = Lifecycle.State.STARTED
+        lifecycleRegistry.currentState = Lifecycle.State.RESUMED
+        startFrontCameraAnalysis()
+    }
+
+    private fun startFrontCameraAnalysis() {
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) return
+        val providerFuture = ProcessCameraProvider.getInstance(this)
+        providerFuture.addListener({
+            val cameraProvider = providerFuture.get()
+            val options = FaceDetectorOptions.Builder()
+                .setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_FAST)
+                .setClassificationMode(FaceDetectorOptions.CLASSIFICATION_MODE_ALL)
+                .build()
+            val detector = FaceDetection.getClient(options)
+            val analysis = ImageAnalysis.Builder()
+                .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                .build()
+            analysis.setAnalyzer(cameraExecutor) { proxy -> processFrame(proxy, detector) }
+            try {
+                cameraProvider.unbindAll()
+                cameraProvider.bindToLifecycle(this, CameraSelector.DEFAULT_FRONT_CAMERA, analysis)
+            } catch (_: Exception) {
+            }
+        }, ContextCompat.getMainExecutor(this))
+    }
+
+    @androidx.annotation.OptIn(androidx.camera.core.ExperimentalGetImage::class)
+    private fun processFrame(proxy: ImageProxy, detector: FaceDetector) {
+        val mediaImage = proxy.image
+        if (mediaImage == null) {
+            proxy.close()
+            return
+        }
+        val image = InputImage.fromMediaImage(mediaImage, proxy.imageInfo.rotationDegrees)
+        detector.process(image)
+            .addOnSuccessListener { faces -> faces.firstOrNull()?.let { evaluateFace(it) } }
+            .addOnCompleteListener { proxy.close() }
+    }
+
+    private fun evaluateFace(face: Face) {
+        val now = System.currentTimeMillis()
+        if (now - lastTriggerTime < GesturePrefs.getCooldownMs(this)) return
+
+        val threshold = GesturePrefs.getAngleThreshold(this)
+        val pitch = face.headEulerAngleX
+        val yaw = face.headEulerAngleY
+        val roll = face.headEulerAngleZ
+        val leftOpen = face.leftEyeOpenProbability ?: 1f
+        val rightOpen = face.rightEyeOpenProbability ?: 1f
+        val smileProb = face.smilingProbability ?: 0f
+
+        val detected: GesturePrefs.FaceGesture? = when {
+            pitch > threshold -> GesturePrefs.FaceGesture.HEAD_UP
+            pitch < -threshold -> GesturePrefs.FaceGesture.HEAD_DOWN
+            yaw > threshold + 4f -> GesturePrefs.FaceGesture.HEAD_LEFT
+            yaw < -(threshold + 4f) -> GesturePrefs.FaceGesture.HEAD_RIGHT
+            roll > threshold + 2f -> GesturePrefs.FaceGesture.TILT_LEFT
+            roll < -(threshold + 2f) -> GesturePrefs.FaceGesture.TILT_RIGHT
+            leftOpen < 0.22f && rightOpen < 0.22f -> GesturePrefs.FaceGesture.BLINK_BOTH
+            smileProb > 0.78f -> GesturePrefs.FaceGesture.SMILE
+            else -> null
+        }
+
+        if (detected != null) {
+            val action = GesturePrefs.getAction(this, detected)
+            if (action != GesturePrefs.FaceAction.NONE) {
+                lastTriggerTime = now
+                lastDetectedLabel = "${detected.label} -> ${action.label}"
+                onGestureListener?.invoke(lastDetectedLabel)
+                FaceActionExecutor.execute(this, action)
+            }
+        }
+    }
+
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
+    override fun onInterrupt() = Unit
+
+    override fun onDestroy() {
+        isRunning = false
+        lifecycleRegistry.currentState = Lifecycle.State.DESTROYED
+        cameraExecutor.shutdown()
+        super.onDestroy()
+    }
+}
