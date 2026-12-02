@@ -58,15 +58,24 @@ object FaceActionExecutor {
 
     private fun dispatchSwipe(service: AccessibilityService, x1: Float, y1: Float, x2: Float, y2: Float, duration: Long) {
         mainHandler.post {
-            val path = Path().apply {
-                moveTo(x1, y1)
-                lineTo(x2, y2)
-            }
-            val stroke = GestureDescription.StrokeDescription(path, 0L, duration)
-            val gesture = GestureDescription.Builder().addStroke(stroke).build()
-            val sent = service.dispatchGesture(gesture, buildCallback("Swipe (${x1.toInt()},${y1.toInt()}->${x2.toInt()},${y2.toInt()})"), null)
-            if (!sent) {
-                lastDispatchResult = "ERROR: dispatchGesture devolvio false (revisar permiso gestos)"
+            (service as? FaceControlService)?.showGestureTrail(x1, y1, x2, y2)
+            val dm = service.resources.displayMetrics
+            val coordInfo = "Swipe (${x1.toInt()},${y1.toInt()}->${x2.toInt()},${y2.toInt()}) [Pantalla ${dm.widthPixels}x${dm.heightPixels}]"
+            try {
+                val path = Path().apply {
+                    moveTo(x1, y1)
+                    lineTo(x2, y2)
+                }
+                val stroke = GestureDescription.StrokeDescription(path, 0L, duration)
+                val gesture = GestureDescription.Builder().addStroke(stroke).build()
+                val sent = service.dispatchGesture(gesture, buildCallback(coordInfo), null)
+                lastDispatchResult = if (sent) {
+                    "ENVIADO: $coordInfo"
+                } else {
+                    "ERROR: dispatchGesture devolvio false en $coordInfo"
+                }
+            } catch (e: Exception) {
+                lastDispatchResult = "EXCEPCION dispatchGesture: ${e.message}"
             }
         }
     }

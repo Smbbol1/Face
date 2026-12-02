@@ -7,7 +7,11 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.PixelFormat
+import android.graphics.Path
 import android.graphics.RectF
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.sin
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -27,6 +31,7 @@ class FloatingOverlayManager(private val context: Context) {
     private var bubbleView: FaceIndicatorView? = null
     private var params: WindowManager.LayoutParams? = null
     private var promptDialog: AlertDialog? = null
+    private var trailView: GestureTrailView? = null
     private val handler = Handler(Looper.getMainLooper())
     var isPausedByUser = false
 
@@ -104,6 +109,48 @@ class FloatingOverlayManager(private val context: Context) {
             try { windowManager.removeView(it) } catch (_: Exception) {}
         }
         bubbleView = null
+        trailView?.let {
+            try { windowManager.removeView(it) } catch (_: Exception) {}
+        }
+        trailView = null
+    }
+
+    fun showGestureTrail(x1: Float, y1: Float, x2: Float, y2: Float) {
+        handler.post {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(context)) return@post
+            trailView?.let {
+                try { windowManager.removeView(it) } catch (_: Exception) {}
+            }
+            val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+            } else {
+                @Suppress("DEPRECATION")
+                WindowManager.LayoutParams.TYPE_PHONE
+            }
+            val lp = WindowManager.LayoutParams(
+                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.MATCH_PARENT,
+                type,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                PixelFormat.TRANSLUCENT
+            )
+            val tv = GestureTrailView(context, x1, y1, x2, y2)
+            trailView = tv
+            try {
+                windowManager.addView(tv, lp)
+                handler.postDelayed({
+                    if (trailView === tv) {
+                        try { windowManager.removeView(tv) } catch (_: Exception) {}
+                        trailView = null
+                    }
+                }, 550L)
+            } catch (_: Exception) {
+                trailView = null
+            }
+        }
     }
 
     fun updateDirection(arrow: String, activeColor: Boolean) {
@@ -309,6 +356,48 @@ class FloatingOverlayManager(private val context: Context) {
 
             val yPos = cy + r * 0.36f
             canvas.drawText(arrowText, cx, yPos, textPaint)
+        }
+    }
+
+    private class GestureTrailView(
+        context: Context,
+        private val x1: Float,
+        private val y1: Float,
+        private val x2: Float,
+        private val y2: Float
+    ) : View(context) {
+        private val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 12f
+            strokeCap = Paint.Cap.ROUND
+            color = Color.argb(220, 16, 185, 129)
+        }
+        private val startPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            color = Color.argb(230, 0, 229, 255)
+        }
+        private val arrowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            color = Color.argb(240, 16, 185, 129)
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            canvas.drawLine(x1, y1, x2, y2, linePaint)
+            canvas.drawCircle(x1, y1, 20f, startPaint)
+            val angle = atan2((y2 - y1).toDouble(), (x2 - x1).toDouble())
+            val headLen = 42.0
+            val p1x = (x2 - headLen * cos(angle - 0.5)).toFloat()
+            val p1y = (y2 - headLen * sin(angle - 0.5)).toFloat()
+            val p2x = (x2 - headLen * cos(angle + 0.5)).toFloat()
+            val p2y = (y2 - headLen * sin(angle + 0.5)).toFloat()
+            val path = Path().apply {
+                moveTo(x2, y2)
+                lineTo(p1x, p1y)
+                lineTo(p2x, p2y)
+                close()
+            }
+            canvas.drawPath(path, arrowPaint)
         }
     }
 }

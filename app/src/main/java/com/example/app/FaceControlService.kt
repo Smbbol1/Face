@@ -75,6 +75,10 @@ class FaceControlService : AccessibilityService(), LifecycleOwner {
         }
     }
 
+    fun showGestureTrail(x1: Float, y1: Float, x2: Float, y2: Float) {
+        overlayManager.showGestureTrail(x1, y1, x2, y2)
+    }
+
     fun activateForTargetApp() {
         isInTargetApp = true
         wasInTargetApp = true
