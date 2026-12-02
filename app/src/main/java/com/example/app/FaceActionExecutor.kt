@@ -29,30 +29,30 @@ object FaceActionExecutor {
 
         when (action) {
             GesturePrefs.FaceAction.NONE -> Unit
-            GesturePrefs.FaceAction.CENTER_UP -> dispatchSwipe(cx, cy, cx, h * 0.15f, 200L)
-            GesturePrefs.FaceAction.CENTER_DOWN -> dispatchSwipe(cx, cy, cx, h * 0.85f, 200L)
-            GesturePrefs.FaceAction.CENTER_LEFT -> dispatchSwipe(cx, cy, w * 0.12f, cy, 190L)
-            GesturePrefs.FaceAction.CENTER_RIGHT -> dispatchSwipe(cx, cy, w * 0.88f, cy, 190L)
-            GesturePrefs.FaceAction.CENTER_UP_LEFT -> dispatchSwipe(cx, cy, w * 0.15f, h * 0.18f, 210L)
-            GesturePrefs.FaceAction.CENTER_UP_RIGHT -> dispatchSwipe(cx, cy, w * 0.85f, h * 0.18f, 210L)
-            GesturePrefs.FaceAction.CENTER_DOWN_LEFT -> dispatchSwipe(cx, cy, w * 0.15f, h * 0.82f, 210L)
-            GesturePrefs.FaceAction.CENTER_DOWN_RIGHT -> dispatchSwipe(cx, cy, w * 0.85f, h * 0.82f, 210L)
-            GesturePrefs.FaceAction.THREE_QUARTER_UP -> dispatchSwipe(cx, h * 0.75f, cx, h * 0.15f, 230L)
-            GesturePrefs.FaceAction.THREE_QUARTER_DOWN -> dispatchSwipe(cx, h * 0.25f, cx, h * 0.85f, 230L)
-            GesturePrefs.FaceAction.THREE_QUARTER_LEFT -> dispatchSwipe(w * 0.75f, cy, w * 0.12f, cy, 220L)
-            GesturePrefs.FaceAction.THREE_QUARTER_RIGHT -> dispatchSwipe(w * 0.25f, cy, w * 0.88f, cy, 220L)
-            GesturePrefs.FaceAction.THREE_QUARTER_UP_LEFT -> dispatchSwipe(w * 0.75f, h * 0.75f, w * 0.15f, h * 0.15f, 240L)
-            GesturePrefs.FaceAction.THREE_QUARTER_UP_RIGHT -> dispatchSwipe(w * 0.25f, h * 0.75f, w * 0.85f, h * 0.15f, 240L)
-            GesturePrefs.FaceAction.THREE_QUARTER_DOWN_LEFT -> dispatchSwipe(w * 0.75f, h * 0.25f, w * 0.15f, h * 0.85f, 240L)
-            GesturePrefs.FaceAction.THREE_QUARTER_DOWN_RIGHT -> dispatchSwipe(w * 0.25f, h * 0.25f, w * 0.85f, h * 0.85f, 240L)
-            GesturePrefs.FaceAction.SHORT_UP -> dispatchSwipe(cx, h * 0.58f, cx, h * 0.42f, 150L)
-            GesturePrefs.FaceAction.SHORT_DOWN -> dispatchSwipe(cx, h * 0.42f, cx, h * 0.58f, 150L)
-            GesturePrefs.FaceAction.SHORT_LEFT -> dispatchSwipe(w * 0.62f, cy, w * 0.38f, cy, 150L)
-            GesturePrefs.FaceAction.SHORT_RIGHT -> dispatchSwipe(w * 0.38f, cy, w * 0.62f, cy, 150L)
-            GesturePrefs.FaceAction.EDGE_BOTTOM_UP -> dispatchSwipe(cx, h * 0.96f, cx, h * 0.35f, 240L)
-            GesturePrefs.FaceAction.EDGE_TOP_DOWN -> dispatchSwipe(cx, h * 0.04f, cx, h * 0.65f, 240L)
-            GesturePrefs.FaceAction.EDGE_LEFT_RIGHT -> dispatchSwipe(w * 0.03f, cy, w * 0.70f, cy, 220L)
-            GesturePrefs.FaceAction.EDGE_RIGHT_LEFT -> dispatchSwipe(w * 0.97f, cy, w * 0.30f, cy, 220L)
+            GesturePrefs.FaceAction.CENTER_UP -> dispatchSwipe(service, cx, cy, cx, h * 0.15f, 200L)
+            GesturePrefs.FaceAction.CENTER_DOWN -> dispatchSwipe(service, cx, cy, cx, h * 0.85f, 200L)
+            GesturePrefs.FaceAction.CENTER_LEFT -> dispatchSwipe(service, cx, cy, w * 0.12f, cy, 190L)
+            GesturePrefs.FaceAction.CENTER_RIGHT -> dispatchSwipe(service, cx, cy, w * 0.88f, cy, 190L)
+            GesturePrefs.FaceAction.CENTER_UP_LEFT -> dispatchSwipe(service, cx, cy, w * 0.15f, h * 0.18f, 210L)
+            GesturePrefs.FaceAction.CENTER_UP_RIGHT -> dispatchSwipe(service, cx, cy, w * 0.85f, h * 0.18f, 210L)
+            GesturePrefs.FaceAction.CENTER_DOWN_LEFT -> dispatchSwipe(service, cx, cy, w * 0.15f, h * 0.82f, 210L)
+            GesturePrefs.FaceAction.CENTER_DOWN_RIGHT -> dispatchSwipe(service, cx, cy, w * 0.85f, h * 0.82f, 210L)
+            GesturePrefs.FaceAction.THREE_QUARTER_UP -> dispatchSwipe(service, cx, h * 0.75f, cx, h * 0.15f, 230L)
+            GesturePrefs.FaceAction.THREE_QUARTER_DOWN -> dispatchSwipe(service, cx, h * 0.25f, cx, h * 0.85f, 230L)
+            GesturePrefs.FaceAction.THREE_QUARTER_LEFT -> dispatchSwipe(service, w * 0.75f, cy, w * 0.12f, cy, 220L)
+            GesturePrefs.FaceAction.THREE_QUARTER_RIGHT -> dispatchSwipe(service, w * 0.25f, cy, w * 0.88f, cy, 220L)
+            GesturePrefs.FaceAction.THREE_QUARTER_UP_LEFT -> dispatchSwipe(service, w * 0.75f, h * 0.75f, w * 0.15f, h * 0.15f, 240L)
+            GesturePrefs.FaceAction.THREE_QUARTER_UP_RIGHT -> dispatchSwipe(service, w * 0.25f, h * 0.75f, w * 0.85f, h * 0.15f, 240L)
+            GesturePrefs.FaceAction.THREE_QUARTER_DOWN_LEFT -> dispatchSwipe(service, w * 0.75f, h * 0.25f, w * 0.15f, h * 0.85f, 240L)
+            GesturePrefs.FaceAction.THREE_QUARTER_DOWN_RIGHT -> dispatchSwipe(service, w * 0.25f, h * 0.25f, w * 0.85f, h * 0.85f, 240L)
+            GesturePrefs.FaceAction.SHORT_UP -> dispatchSwipe(service, cx, h * 0.58f, cx, h * 0.42f, 150L)
+            GesturePrefs.FaceAction.SHORT_DOWN -> dispatchSwipe(service, cx, h * 0.42f, cx, h * 0.58f, 150L)
+            GesturePrefs.FaceAction.SHORT_LEFT -> dispatchSwipe(service, w * 0.62f, cy, w * 0.38f, cy, 150L)
+            GesturePrefs.FaceAction.SHORT_RIGHT -> dispatchSwipe(service, w * 0.38f, cy, w * 0.62f, cy, 150L)
+            GesturePrefs.FaceAction.EDGE_BOTTOM_UP -> dispatchSwipe(service, cx, h * 0.96f, cx, h * 0.35f, 240L)
+            GesturePrefs.FaceAction.EDGE_TOP_DOWN -> dispatchSwipe(service, cx, h * 0.04f, cx, h * 0.65f, 240L)
+            GesturePrefs.FaceAction.EDGE_LEFT_RIGHT -> dispatchSwipe(service, w * 0.03f, cy, w * 0.70f, cy, 220L)
+            GesturePrefs.FaceAction.EDGE_RIGHT_LEFT -> dispatchSwipe(service, w * 0.97f, cy, w * 0.30f, cy, 220L)
         }
     }
 
@@ -79,6 +79,18 @@ object FaceActionExecutor {
             val sent = service.dispatchGesture(gesture, buildCallback("Tap (${x.toInt()},${y.toInt()})"), null)
             if (!sent) {
                 lastDispatchResult = "ERROR: dispatchGesture Tap devolvio false"
+            }
+        }
+    }
+
+    private fun buildCallback(label: String): AccessibilityService.GestureResultCallback {
+        return object : AccessibilityService.GestureResultCallback() {
+            override fun onCompleted(gestureDescription: GestureDescription?) {
+                lastDispatchResult = "OK: $label"
+            }
+
+            override fun onCancelled(gestureDescription: GestureDescription?) {
+                lastDispatchResult = "CANCELADO: $label"
             }
         }
     }

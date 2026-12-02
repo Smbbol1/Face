@@ -256,6 +256,7 @@ class FaceControlService : AccessibilityService(), LifecycleOwner {
                     GesturePrefs.FaceGesture.TILT_RIGHT -> "↷"
                     GesturePrefs.FaceGesture.BLINK_BOTH -> "◉"
                     GesturePrefs.FaceGesture.SMILE -> "★"
+                    else -> "★"
                 }
                 overlayManager.updateDirection(arrow, true)
                 uiHandler.postDelayed({ overlayManager.updateDirection("●", false) }, 650L)

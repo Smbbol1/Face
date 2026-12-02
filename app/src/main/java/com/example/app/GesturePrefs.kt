@@ -67,12 +67,42 @@ object GesturePrefs {
 
     fun getAction(ctx: Context, gesture: FaceGesture): FaceAction {
         val id = ctx.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
-            .getInt(gesture.key, gesture.defaultAction.id)
+            .getString(gesture.key, gesture.defaultAction.id)
         return FaceAction.fromId(id)
     }
 
     fun setAction(ctx: Context, gesture: FaceGesture, action: FaceAction) {
-        ctx.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE).edit().putInt(gesture.key, action.id).apply()
+        ctx.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE).edit().putString(gesture.key, action.id).apply()
+    }
+
+    fun isControlEnabled(ctx: Context): Boolean =
+        ctx.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            .getBoolean("control_enabled", true)
+
+    fun setControlEnabled(ctx: Context, enabled: Boolean) {
+        ctx.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE).edit()
+            .putBoolean("control_enabled", enabled)
+            .apply()
+    }
+
+    fun getAngleThreshold(ctx: Context): Float =
+        ctx.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            .getFloat("angle_threshold", 15f)
+
+    fun setAngleThreshold(ctx: Context, angle: Float) {
+        ctx.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE).edit()
+            .putFloat("angle_threshold", angle)
+            .apply()
+    }
+
+    fun getCooldownMs(ctx: Context): Long =
+        ctx.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            .getLong("cooldown_ms", 1200L)
+
+    fun setCooldownMs(ctx: Context, ms: Long) {
+        ctx.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE).edit()
+            .putLong("cooldown_ms", ms)
+            .apply()
     }
 
     fun getTargetPackage(ctx: Context): String =
