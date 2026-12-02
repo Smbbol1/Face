@@ -28,6 +28,10 @@ class FaceControlService : AccessibilityService(), LifecycleOwner {
     private lateinit var lifecycleRegistry: LifecycleRegistry
     private lateinit var cameraExecutor: ExecutorService
     private lateinit var overlayManager: FloatingOverlayManager
+    private var cameraProvider: ProcessCameraProvider? = null
+    private var activeDetector: FaceDetector? = null
+    private var isCameraRunning = false
+    private var isInTargetApp = false
     private val uiHandler = Handler(Looper.getMainLooper())
     private var lastTriggerTime = 0L
     private var wasInTargetApp = false
@@ -56,19 +60,17 @@ class FaceControlService : AccessibilityService(), LifecycleOwner {
         isRunning = true
         lifecycleRegistry.currentState = Lifecycle.State.STARTED
         lifecycleRegistry.currentState = Lifecycle.State.RESUMED
-        if (GesturePrefs.isControlEnabled(this)) {
-            overlayManager.show()
-        }
-        startFrontCameraAnalysis()
     }
 
     fun applyEnabledState(enabled: Boolean) {
-        if (enabled) {
+        if (enabled && isInTargetApp) {
             overlayManager.isPausedByUser = false
             overlayManager.show()
             overlayManager.updateDirection("●", false)
+            startFrontCameraAnalysis()
         } else {
             overlayManager.hide()
+            stopCameraAnalysis()
         }
     }
 
@@ -91,12 +93,14 @@ class FaceControlService : AccessibilityService(), LifecycleOwner {
             if (pkg.contains("inputmethod") || pkg.contains("keyboard")) return
 
             val inTarget = isTargetOrTikTok(pkg)
+            isInTargetApp = inTarget
             val enabled = GesturePrefs.isControlEnabled(this)
 
             if (inTarget) {
                 wasInTargetApp = true
                 if (enabled) {
                     overlayManager.show()
+                    startFrontCameraAnalysis()
                 } else if (lastPromptedPkg != pkg) {
                     lastPromptedPkg = pkg
                     val label = if (pkg.endsWith(".go")) "TikTok Lite" else GesturePrefs.getTargetAppName(this)
@@ -108,39 +112,57 @@ class FaceControlService : AccessibilityService(), LifecycleOwner {
             } else {
                 lastPromptedPkg = ""
                 overlayManager.hide()
+                stopCameraAnalysis()
                 if (wasInTargetApp) {
                     wasInTargetApp = false
-                    if (enabled) {
-                        val homeIntent = Intent(this, MainActivity::class.java).apply {
-                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                        }
-                        startActivity(homeIntent)
-                    }
+                    MainActivity.instance?.finishAndRemoveTask()
                 }
             }
         }
     }
 
     private fun startFrontCameraAnalysis() {
+        if (isCameraRunning || !isInTargetApp || !GesturePrefs.isControlEnabled(this)) return
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) return
+        isCameraRunning = true
         val providerFuture = ProcessCameraProvider.getInstance(this)
         providerFuture.addListener({
-            val cameraProvider = providerFuture.get()
+            if (!isCameraRunning || !isInTargetApp || !GesturePrefs.isControlEnabled(this)) {
+                isCameraRunning = false
+                return@addListener
+            }
+            val provider = providerFuture.get()
+            cameraProvider = provider
             val options = FaceDetectorOptions.Builder()
                 .setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_FAST)
                 .setClassificationMode(FaceDetectorOptions.CLASSIFICATION_MODE_ALL)
                 .build()
             val detector = FaceDetection.getClient(options)
+            activeDetector = detector
             val analysis = ImageAnalysis.Builder()
                 .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                 .build()
             analysis.setAnalyzer(cameraExecutor) { proxy -> processFrame(proxy, detector) }
             try {
-                cameraProvider.unbindAll()
-                cameraProvider.bindToLifecycle(this, CameraSelector.DEFAULT_FRONT_CAMERA, analysis)
+                provider.unbindAll()
+                provider.bindToLifecycle(this, CameraSelector.DEFAULT_FRONT_CAMERA, analysis)
             } catch (_: Exception) {
+                isCameraRunning = false
             }
         }, ContextCompat.getMainExecutor(this))
+    }
+
+    private fun stopCameraAnalysis() {
+        isCameraRunning = false
+        try {
+            cameraProvider?.unbindAll()
+        } catch (_: Exception) {
+        }
+        try {
+            activeDetector?.close()
+        } catch (_: Exception) {
+        }
+        activeDetector = null
     }
 
     @androidx.annotation.OptIn(androidx.camera.core.ExperimentalGetImage::class)
@@ -209,6 +231,7 @@ class FaceControlService : AccessibilityService(), LifecycleOwner {
     override fun onDestroy() {
         instance = null
         isRunning = false
+        stopCameraAnalysis()
         overlayManager.hide()
         lifecycleRegistry.currentState = Lifecycle.State.DESTROYED
         cameraExecutor.shutdown()

@@ -16,14 +16,15 @@ object FaceActionExecutor {
         val h = dm.heightPixels.toFloat()
         val cx = w * 0.5f
         val cy = h * 0.5f
+        val safeX = w * 0.42f
 
         when (action) {
             GesturePrefs.FaceAction.NONE -> Unit
-            GesturePrefs.FaceAction.SWIPE_UP -> dispatchSwipe(service, cx, h * 0.78f, cx, h * 0.22f, 240L)
-            GesturePrefs.FaceAction.SWIPE_DOWN -> dispatchSwipe(service, cx, h * 0.25f, cx, h * 0.78f, 240L)
-            GesturePrefs.FaceAction.SWIPE_LEFT -> dispatchSwipe(service, w * 0.82f, cy, w * 0.18f, cy, 240L)
-            GesturePrefs.FaceAction.SWIPE_RIGHT -> dispatchSwipe(service, w * 0.18f, cy, w * 0.82f, cy, 240L)
-            GesturePrefs.FaceAction.TAP_CENTER -> dispatchTap(service, cx, cy)
+            GesturePrefs.FaceAction.SWIPE_UP -> dispatchSwipe(service, safeX, h * 0.82f, safeX, h * 0.18f, 420L)
+            GesturePrefs.FaceAction.SWIPE_DOWN -> dispatchSwipe(service, safeX, h * 0.20f, safeX, h * 0.82f, 420L)
+            GesturePrefs.FaceAction.SWIPE_LEFT -> dispatchSwipe(service, w * 0.85f, cy, w * 0.15f, cy, 380L)
+            GesturePrefs.FaceAction.SWIPE_RIGHT -> dispatchSwipe(service, w * 0.15f, cy, w * 0.85f, cy, 380L)
+            GesturePrefs.FaceAction.TAP_CENTER -> dispatchTap(service, safeX, cy)
             GesturePrefs.FaceAction.DOUBLE_TAP -> {
                 dispatchTap(service, cx, cy)
                 Handler(Looper.getMainLooper()).postDelayed({ dispatchTap(service, cx, cy) }, 110L)

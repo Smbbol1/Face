@@ -23,6 +23,10 @@ import com.google.android.material.slider.Slider
 
 class MainActivity : AppCompatActivity() {
 
+    companion object {
+        var instance: MainActivity? = null
+    }
+
     private lateinit var tvStatusBadge: TextView
     private lateinit var tvLastGesture: TextView
     private lateinit var btnCamera: MaterialButton
@@ -36,6 +40,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        instance = this
         setContentView(R.layout.activity_main)
 
         tvStatusBadge = findViewById(R.id.tvStatusBadge)
@@ -94,6 +99,11 @@ class MainActivity : AppCompatActivity() {
     override fun onPause() {
         FaceControlService.onGestureListener = null
         super.onPause()
+    }
+
+    override fun onDestroy() {
+        if (instance == this) instance = null
+        super.onDestroy()
     }
 
     private fun refreshStatus() {
