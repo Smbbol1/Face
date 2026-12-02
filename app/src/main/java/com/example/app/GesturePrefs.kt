@@ -10,10 +10,10 @@ object GesturePrefs {
         val label: String,
         val defaultAction: FaceAction
     ) {
-        HEAD_UP("gesture_head_up", "Cabeza: Arriba", FaceAction.CENTER_DOWN),
-        HEAD_DOWN("gesture_head_down", "Cabeza: Abajo", FaceAction.CENTER_UP),
-        HEAD_LEFT("gesture_head_left", "Cabeza: Izquierda", FaceAction.CENTER_RIGHT),
-        HEAD_RIGHT("gesture_head_right", "Cabeza: Derecha", FaceAction.CENTER_LEFT),
+        HEAD_UP("gesture_head_up", "Cabeza: Arriba", FaceAction.THREE_QUARTER_UP),
+        HEAD_DOWN("gesture_head_down", "Cabeza: Abajo", FaceAction.THREE_QUARTER_DOWN),
+        HEAD_LEFT("gesture_head_left", "Cabeza: Izquierda", FaceAction.THREE_QUARTER_LEFT),
+        HEAD_RIGHT("gesture_head_right", "Cabeza: Derecha", FaceAction.THREE_QUARTER_RIGHT),
         HEAD_UP_LEFT("gesture_head_up_left", "Cabeza: Diagonal Arriba-Izquierda", FaceAction.NONE),
         HEAD_UP_RIGHT("gesture_head_up_right", "Cabeza: Diagonal Arriba-Derecha", FaceAction.NONE),
         HEAD_DOWN_LEFT("gesture_head_down_left", "Cabeza: Diagonal Abajo-Izquierda", FaceAction.NONE),
