@@ -313,9 +313,16 @@ class FaceControlService : AccessibilityService(), LifecycleOwner {
         }
     }
 
+    fun hasRealGestureCapability(): Boolean {
+        val am = getSystemService(android.content.Context.ACCESSIBILITY_SERVICE) as? android.view.accessibility.AccessibilityManager
+        val list = am?.getEnabledAccessibilityServiceList(android.accessibilityservice.AccessibilityServiceInfo.FEEDBACK_ALL_MASK) ?: emptyList()
+        val mine = list.firstOrNull { it.resolveInfo?.serviceInfo?.packageName == packageName }
+        val caps = mine?.capabilities ?: (serviceInfo?.capabilities ?: 0)
+        return (caps and android.accessibilityservice.AccessibilityServiceInfo.CAPABILITY_CAN_PERFORM_GESTURES) != 0
+    }
+
     fun buildAuditReport(): String {
-        val caps = serviceInfo?.capabilities ?: 0
-        val canGestures = (caps and android.accessibilityservice.AccessibilityServiceInfo.CAPABILITY_CAN_PERFORM_GESTURES) != 0
+        val canGestures = hasRealGestureCapability()
         return buildString {
             appendLine("=== REPORTE AUDITORIA FACEPILOT ===")
             appendLine("Servicio activo: $isRunning")

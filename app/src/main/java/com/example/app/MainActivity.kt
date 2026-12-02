@@ -62,6 +62,19 @@ class MainActivity : AppCompatActivity() {
             startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
         }
 
+        val btnAppInfo = MaterialButton(this).apply {
+            text = "Desbloquear Ajustes Restringidos (Info App)"
+            textSize = 13f
+            cornerRadius = (12 * resources.displayMetrics.density).toInt()
+            setBackgroundColor(Color.parseColor("#263348"))
+            setTextColor(Color.parseColor("#F59E0B"))
+            setOnClickListener {
+                val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))
+                startActivity(intent)
+            }
+        }
+        (btnAcc.parent as? LinearLayout)?.addView(btnAppInfo)
+
         btnOverlay = MaterialButton(this).apply {
             textSize = 13f
             cornerRadius = (12 * resources.displayMetrics.density).toInt()
@@ -158,9 +171,13 @@ class MainActivity : AppCompatActivity() {
 
         btnLaunchWithBubble.text = "ABRIR ${GesturePrefs.getTargetAppName(this).uppercase()} + BURBUJA"
 
-        if (FaceControlService.isRunning && camOk && enabled) {
+        val gesturesOk = FaceControlService.instance?.hasRealGestureCapability() == true
+        if (FaceControlService.isRunning && camOk && enabled && gesturesOk) {
             tvStatusBadge.text = "ACTIVO"
             tvStatusBadge.setTextColor(ContextCompat.getColor(this, R.color.status_active))
+        } else if (FaceControlService.isRunning && !gesturesOk) {
+            tvStatusBadge.text = "SIN GESTOS"
+            tvStatusBadge.setTextColor(Color.parseColor("#F59E0B"))
         } else {
             tvStatusBadge.text = if (!enabled) "APAGADO" else "INACTIVO"
             tvStatusBadge.setTextColor(ContextCompat.getColor(this, R.color.status_inactive))
