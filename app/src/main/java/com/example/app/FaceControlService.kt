@@ -17,6 +17,7 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.face.Face
+import com.google.mlkit.vision.face.FaceContour
 import com.google.mlkit.vision.face.FaceDetection
 import com.google.mlkit.vision.face.FaceDetector
 import com.google.mlkit.vision.face.FaceDetectorOptions
@@ -169,6 +170,7 @@ class FaceControlService : AccessibilityService(), LifecycleOwner {
             cameraProvider = provider
             val options = FaceDetectorOptions.Builder()
                 .setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_FAST)
+                .setContourMode(FaceDetectorOptions.CONTOUR_MODE_ALL)
                 .setClassificationMode(FaceDetectorOptions.CLASSIFICATION_MODE_ALL)
                 .build()
             val detector = FaceDetection.getClient(options)
@@ -225,11 +227,34 @@ class FaceControlService : AccessibilityService(), LifecycleOwner {
         val yaw = face.headEulerAngleY
         val roll = face.headEulerAngleZ
         lastFaceAngles = "Pitch=${pitch.toInt()}° Yaw=${yaw.toInt()}° Roll=${roll.toInt()}° (Umbral=${threshold.toInt()}°)"
-        val leftOpen = face.leftEyeOpenProbability ?: 1f
-        val rightOpen = face.rightEyeOpenProbability ?: 1f
+        val leftOpen = face.leftEyeOpenProbability ?: 0.5f
+        val rightOpen = face.rightEyeOpenProbability ?: 0.5f
         val smileProb = face.smilingProbability ?: 0f
+        val faceH = face.boundingBox.height().coerceAtLeast(1).toFloat()
 
+        val upperLipBottom = face.getContour(FaceContour.UPPER_LIP_BOTTOM)?.points
+        val lowerLipTop = face.getContour(FaceContour.LOWER_LIP_TOP)?.points
+        val upperLipTop = face.getContour(FaceContour.UPPER_LIP_TOP)?.points
+        val lowerLipBottom = face.getContour(FaceContour.LOWER_LIP_BOTTOM)?.points
+
+        val mouthGapRatio = if (!upperLipBottom.isNullOrEmpty() && !lowerLipTop.isNullOrEmpty()) {
+            val topY = upperLipBottom.map { it.y }.average().toFloat()
+            val botY = lowerLipTop.map { it.y }.average().toFloat()
+            ((botY - topY) / faceH).coerceAtLeast(0f)
+        } else 0f
+
+        val lipThicknessRatio = if (!upperLipTop.isNullOrEmpty() && !lowerLipBottom.isNullOrEmpty()) {
+            val topOuterY = upperLipTop.map { it.y }.average().toFloat()
+            val botOuterY = lowerLipBottom.map { it.y }.average().toFloat()
+            ((botOuterY - topOuterY) / faceH).coerceAtLeast(0f)
+        } else 0.08f
+
+        val diagThresh = threshold * 0.82f
         val detected: GesturePrefs.FaceGesture? = when {
+            pitch > diagThresh && yaw > diagThresh -> GesturePrefs.FaceGesture.HEAD_UP_LEFT
+            pitch > diagThresh && yaw < -diagThresh -> GesturePrefs.FaceGesture.HEAD_UP_RIGHT
+            pitch < -diagThresh && yaw > diagThresh -> GesturePrefs.FaceGesture.HEAD_DOWN_LEFT
+            pitch < -diagThresh && yaw < -diagThresh -> GesturePrefs.FaceGesture.HEAD_DOWN_RIGHT
             pitch > threshold -> GesturePrefs.FaceGesture.HEAD_UP
             pitch < -threshold -> GesturePrefs.FaceGesture.HEAD_DOWN
             yaw > threshold + 4f -> GesturePrefs.FaceGesture.HEAD_LEFT
@@ -237,7 +262,15 @@ class FaceControlService : AccessibilityService(), LifecycleOwner {
             roll > threshold + 2f -> GesturePrefs.FaceGesture.TILT_LEFT
             roll < -(threshold + 2f) -> GesturePrefs.FaceGesture.TILT_RIGHT
             leftOpen < 0.22f && rightOpen < 0.22f -> GesturePrefs.FaceGesture.BLINK_BOTH
-            smileProb > 0.78f -> GesturePrefs.FaceGesture.SMILE
+            leftOpen < 0.22f && rightOpen > 0.65f -> GesturePrefs.FaceGesture.WINK_LEFT
+            rightOpen < 0.22f && leftOpen > 0.65f -> GesturePrefs.FaceGesture.WINK_RIGHT
+            leftOpen > 0.96f && rightOpen > 0.96f -> GesturePrefs.FaceGesture.EYES_WIDE
+            mouthGapRatio > 0.13f -> GesturePrefs.FaceGesture.MOUTH_WIDE_OPEN
+            mouthGapRatio > 0.07f -> GesturePrefs.FaceGesture.MOUTH_OPEN
+            mouthGapRatio < 0.012f && lipThicknessRatio < 0.042f -> GesturePrefs.FaceGesture.LIPS_PRESSED
+            mouthGapRatio in 0.045f..0.07f && lipThicknessRatio > 0.11f -> GesturePrefs.FaceGesture.TONGUE_OUT
+            smileProb > 0.88f -> GesturePrefs.FaceGesture.BIG_SMILE
+            smileProb > 0.62f -> GesturePrefs.FaceGesture.SMILE
             else -> null
         }
 
@@ -252,11 +285,22 @@ class FaceControlService : AccessibilityService(), LifecycleOwner {
                     GesturePrefs.FaceGesture.HEAD_DOWN -> "▼"
                     GesturePrefs.FaceGesture.HEAD_LEFT -> "◀"
                     GesturePrefs.FaceGesture.HEAD_RIGHT -> "▶"
+                    GesturePrefs.FaceGesture.HEAD_UP_LEFT -> "↖"
+                    GesturePrefs.FaceGesture.HEAD_UP_RIGHT -> "↗"
+                    GesturePrefs.FaceGesture.HEAD_DOWN_LEFT -> "↙"
+                    GesturePrefs.FaceGesture.HEAD_DOWN_RIGHT -> "↘"
                     GesturePrefs.FaceGesture.TILT_LEFT -> "↶"
                     GesturePrefs.FaceGesture.TILT_RIGHT -> "↷"
                     GesturePrefs.FaceGesture.BLINK_BOTH -> "◉"
-                    GesturePrefs.FaceGesture.SMILE -> "★"
-                    else -> "★"
+                    GesturePrefs.FaceGesture.WINK_LEFT -> "◐"
+                    GesturePrefs.FaceGesture.WINK_RIGHT -> "◑"
+                    GesturePrefs.FaceGesture.EYES_WIDE -> "◎"
+                    GesturePrefs.FaceGesture.SMILE -> "☺"
+                    GesturePrefs.FaceGesture.BIG_SMILE -> "★"
+                    GesturePrefs.FaceGesture.MOUTH_OPEN -> "○"
+                    GesturePrefs.FaceGesture.MOUTH_WIDE_OPEN -> "◯"
+                    GesturePrefs.FaceGesture.LIPS_PRESSED -> "―"
+                    GesturePrefs.FaceGesture.TONGUE_OUT -> "👅"
                 }
                 overlayManager.updateDirection(arrow, true)
                 uiHandler.postDelayed({ overlayManager.updateDirection("●", false) }, 650L)

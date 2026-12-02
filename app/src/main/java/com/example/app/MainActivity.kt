@@ -197,7 +197,7 @@ class MainActivity : AppCompatActivity() {
     private fun setupSliders() {
         val tvAngle = findViewById<TextView>(R.id.tvAngleLabel)
         val sliderAngle = findViewById<Slider>(R.id.sliderAngle)
-        val savedAngle = GesturePrefs.getAngleThreshold(this)
+        val savedAngle = GesturePrefs.getAngleThreshold(this).toInt().coerceIn(8, 30).toFloat()
         sliderAngle.value = savedAngle
         tvAngle.text = "Ángulo de activación: ${savedAngle.toInt()}°"
         sliderAngle.addOnChangeListener { _, value, _ ->
@@ -207,7 +207,8 @@ class MainActivity : AppCompatActivity() {
 
         val tvCooldown = findViewById<TextView>(R.id.tvCooldownLabel)
         val sliderCooldown = findViewById<Slider>(R.id.sliderCooldown)
-        val savedCd = GesturePrefs.getCooldownMs(this).toFloat()
+        val rawCd = GesturePrefs.getCooldownMs(this).coerceIn(500L, 3000L)
+        val savedCd = ((rawCd / 100L) * 100L).toFloat()
         sliderCooldown.value = savedCd
         tvCooldown.text = "Pausa entre gestos: ${String.format("%.1f", savedCd / 1000f)} s"
         sliderCooldown.addOnChangeListener { _, value, _ ->
