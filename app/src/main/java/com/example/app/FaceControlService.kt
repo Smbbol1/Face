@@ -77,37 +77,48 @@ class FaceControlService : AccessibilityService(), LifecycleOwner {
     private fun isTargetOrTikTok(pkg: String): Boolean {
         val targetPkg = GesturePrefs.getTargetPackage(this)
         if (pkg == targetPkg) return true
-        val tikTokPackages = setOf(
-            "com.zhiliaoapp.musically",
-            "com.zhiliaoapp.musically.go",
-            "com.ss.android.ugc.trill",
-            "com.ss.android.ugc.trill.go"
-        )
-        return targetPkg in tikTokPackages && pkg in tikTokPackages
+        val isTikTokPkg = pkg.startsWith("com.zhiliaoapp.musically") || pkg.startsWith("com.ss.android.ugc.trill")
+        val targetIsTikTok = targetPkg.startsWith("com.zhiliaoapp.musically") || targetPkg.startsWith("com.ss.android.ugc.trill")
+        return targetIsTikTok && isTikTokPkg
+    }
+
+    fun toggleQuickPauseFromBubble() {
+        val currentlyPaused = !GesturePrefs.isControlEnabled(this) || overlayManager.isPausedByUser
+        if (currentlyPaused) {
+            GesturePrefs.setControlEnabled(this, true)
+            overlayManager.isPausedByUser = false
+            overlayManager.show()
+            overlayManager.updateDirection("●", false)
+            startFrontCameraAnalysis()
+        } else {
+            overlayManager.isPausedByUser = true
+            overlayManager.updateDirection("II", false)
+            stopCameraAnalysis()
+        }
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        if (event?.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+        val type = event?.eventType ?: return
+        if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED || type == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) {
             val pkg = event.packageName?.toString() ?: return
             if (pkg == packageName || pkg == "com.android.systemui") return
             if (pkg.contains("inputmethod") || pkg.contains("keyboard")) return
 
             val inTarget = isTargetOrTikTok(pkg)
+            if (inTarget == isInTargetApp && overlayManager.isShowing()) return
             isInTargetApp = inTarget
             val enabled = GesturePrefs.isControlEnabled(this)
 
             if (inTarget) {
                 wasInTargetApp = true
+                overlayManager.isPausedByUser = !enabled
+                overlayManager.show()
                 if (enabled) {
-                    overlayManager.show()
+                    overlayManager.updateDirection("●", false)
                     startFrontCameraAnalysis()
-                } else if (lastPromptedPkg != pkg) {
-                    lastPromptedPkg = pkg
-                    val label = if (pkg.endsWith(".go")) "TikTok Lite" else GesturePrefs.getTargetAppName(this)
-                    overlayManager.showEnablePrompt(label) {
-                        GesturePrefs.setControlEnabled(this, true)
-                        applyEnabledState(true)
-                    }
+                } else {
+                    overlayManager.updateDirection("II", false)
+                    stopCameraAnalysis()
                 }
             } else {
                 lastPromptedPkg = ""
