@@ -248,33 +248,33 @@ class FaceControlService : AccessibilityService(), LifecycleOwner {
         }
 
         val diag = threshold * 0.8f
-        val detected: FaceGesture? = when {
-            pitch > diag && yaw > diag -> FaceGesture.HEAD_UP_LEFT
-            pitch > diag && yaw < -diag -> FaceGesture.HEAD_UP_RIGHT
-            pitch < -diag && yaw > diag -> FaceGesture.HEAD_DOWN_LEFT
-            pitch < -diag && yaw < -diag -> FaceGesture.HEAD_DOWN_RIGHT
-            pitch > threshold -> FaceGesture.HEAD_UP
-            pitch < -threshold -> FaceGesture.HEAD_DOWN
-            yaw > threshold -> FaceGesture.HEAD_LEFT
-            yaw < -threshold -> FaceGesture.HEAD_RIGHT
-            roll > threshold -> FaceGesture.TILT_RIGHT
-            roll < -threshold -> FaceGesture.TILT_LEFT
-            leftEye in 0f..0.22f && rightEye in 0f..0.22f -> FaceGesture.BLINK_BOTH
-            leftEye in 0f..0.22f && rightEye > 0.65f -> FaceGesture.WINK_LEFT
-            rightEye in 0f..0.22f && leftEye > 0.65f -> FaceGesture.WINK_RIGHT
-            leftEye > 0.96f && rightEye > 0.96f && mouthOpenRatio < 0.25f -> FaceGesture.EYES_WIDE
-            mouthOpenRatio > 0.68f -> FaceGesture.TONGUE_OUT
-            mouthOpenRatio > 0.48f -> FaceGesture.MOUTH_WIDE_OPEN
-            mouthOpenRatio > 0.30f -> FaceGesture.MOUTH_OPEN
-            smile > 0.85f -> FaceGesture.BIG_SMILE
-            smile > 0.55f -> FaceGesture.SMILE
-            mouthBottom != null && mouthLeft != null && mouthRight != null && mouthOpenRatio in 0.01f..0.06f && smile in 0f..0.05f -> FaceGesture.LIPS_PRESSED
+        val detected: GesturePrefs.FaceGesture? = when {
+            pitch > diag && yaw > diag -> GesturePrefs.FaceGesture.HEAD_UP_LEFT
+            pitch > diag && yaw < -diag -> GesturePrefs.FaceGesture.HEAD_UP_RIGHT
+            pitch < -diag && yaw > diag -> GesturePrefs.FaceGesture.HEAD_DOWN_LEFT
+            pitch < -diag && yaw < -diag -> GesturePrefs.FaceGesture.HEAD_DOWN_RIGHT
+            pitch > threshold -> GesturePrefs.FaceGesture.HEAD_UP
+            pitch < -threshold -> GesturePrefs.FaceGesture.HEAD_DOWN
+            yaw > threshold -> GesturePrefs.FaceGesture.HEAD_LEFT
+            yaw < -threshold -> GesturePrefs.FaceGesture.HEAD_RIGHT
+            roll > threshold -> GesturePrefs.FaceGesture.TILT_RIGHT
+            roll < -threshold -> GesturePrefs.FaceGesture.TILT_LEFT
+            leftEye in 0f..0.22f && rightEye in 0f..0.22f -> GesturePrefs.FaceGesture.BLINK_BOTH
+            leftEye in 0f..0.22f && rightEye > 0.65f -> GesturePrefs.FaceGesture.WINK_LEFT
+            rightEye in 0f..0.22f && leftEye > 0.65f -> GesturePrefs.FaceGesture.WINK_RIGHT
+            leftEye > 0.96f && rightEye > 0.96f && mouthOpenRatio < 0.25f -> GesturePrefs.FaceGesture.EYES_WIDE
+            mouthOpenRatio > 0.68f -> GesturePrefs.FaceGesture.TONGUE_OUT
+            mouthOpenRatio > 0.48f -> GesturePrefs.FaceGesture.MOUTH_WIDE_OPEN
+            mouthOpenRatio > 0.30f -> GesturePrefs.FaceGesture.MOUTH_OPEN
+            smile > 0.85f -> GesturePrefs.FaceGesture.BIG_SMILE
+            smile > 0.55f -> GesturePrefs.FaceGesture.SMILE
+            mouthBottom != null && mouthLeft != null && mouthRight != null && mouthOpenRatio in 0.01f..0.06f && smile in 0f..0.05f -> GesturePrefs.FaceGesture.LIPS_PRESSED
             else -> null
         }
 
         if (detected != null) {
             val action = GesturePrefs.getAction(this, detected)
-            if (action != FaceAction.NONE) {
+            if (action != GesturePrefs.FaceAction.NONE) {
                 lastGestureTime = now
                 executor.execute(action)
             }
