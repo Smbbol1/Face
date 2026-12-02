@@ -32,6 +32,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnCamera: MaterialButton
     private lateinit var btnOverlay: MaterialButton
     private lateinit var btnToggleControl: MaterialButton
+    private lateinit var btnLaunchWithBubble: MaterialButton
     private lateinit var btnSelectApp: MaterialButton
 
     private val requestCamera = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
@@ -83,6 +84,17 @@ class MainActivity : AppCompatActivity() {
         }
         (btnAcc.parent as? LinearLayout)?.addView(btnToggleControl)
 
+        btnLaunchWithBubble = MaterialButton(this).apply {
+            textSize = 14f
+            cornerRadius = (12 * resources.displayMetrics.density).toInt()
+            setBackgroundColor(Color.parseColor("#00E5FF"))
+            setTextColor(Color.parseColor("#0F172A"))
+            setOnClickListener {
+                launchTargetAppWithBubble()
+            }
+        }
+        (btnAcc.parent as? LinearLayout)?.addView(btnLaunchWithBubble)
+
         setupSliders()
         setupAppSelector()
         buildGestureRows()
@@ -124,12 +136,41 @@ class MainActivity : AppCompatActivity() {
             btnToggleControl.setTextColor(Color.parseColor("#F8FAFC"))
         }
 
+        btnLaunchWithBubble.text = "ABRIR ${GesturePrefs.getTargetAppName(this).uppercase()} + BURBUJA"
+
         if (FaceControlService.isRunning && camOk && enabled) {
             tvStatusBadge.text = "ACTIVO"
             tvStatusBadge.setTextColor(ContextCompat.getColor(this, R.color.status_active))
         } else {
             tvStatusBadge.text = if (!enabled) "APAGADO" else "INACTIVO"
             tvStatusBadge.setTextColor(ContextCompat.getColor(this, R.color.status_inactive))
+        }
+    }
+
+    private fun launchTargetAppWithBubble() {
+        val camOk = ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+        val ovOk = Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(this)
+        if (!camOk) {
+            requestCamera.launch(Manifest.permission.CAMERA)
+            return
+        }
+        if (!ovOk && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+            return
+        }
+        if (!FaceControlService.isRunning) {
+            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            return
+        }
+        GesturePrefs.setControlEnabled(this, true)
+        FaceControlService.instance?.activateForTargetApp()
+        val pkg = GesturePrefs.getTargetPackage(this)
+        val launchIntent = packageManager.getLaunchIntentForPackage(pkg)
+            ?: packageManager.getLaunchIntentForPackage("com.zhiliaoapp.musically.go")
+            ?: packageManager.getLaunchIntentForPackage("com.zhiliaoapp.musically")
+        if (launchIntent != null) {
+            launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            startActivity(launchIntent)
         }
     }
 
@@ -170,6 +211,7 @@ class MainActivity : AppCompatActivity() {
                     val chosen = apps[which]
                     val label = names[which]
                     GesturePrefs.setTargetApp(this, chosen.packageName, label)
+                    btnLaunchWithBubble.text = "ABRIR ${label.uppercase()} + BURBUJA"
                     btnSelectApp.text = "App rápida: $label (Cambiar)"
                 }
                 .show()

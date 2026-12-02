@@ -60,6 +60,25 @@ class FaceControlService : AccessibilityService(), LifecycleOwner {
         isRunning = true
         lifecycleRegistry.currentState = Lifecycle.State.STARTED
         lifecycleRegistry.currentState = Lifecycle.State.RESUMED
+        serviceInfo = serviceInfo?.apply {
+            eventTypes = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED or AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
+            feedbackType = android.accessibilityservice.AccessibilityServiceInfo.FEEDBACK_GENERIC
+            notificationTimeout = 100L
+        }
+        val currentPkg = rootInActiveWindow?.packageName?.toString()
+        if (currentPkg != null && isTargetOrTikTok(currentPkg)) {
+            activateForTargetApp()
+        }
+    }
+
+    fun activateForTargetApp() {
+        isInTargetApp = true
+        wasInTargetApp = true
+        GesturePrefs.setControlEnabled(this, true)
+        overlayManager.isPausedByUser = false
+        overlayManager.show()
+        overlayManager.updateDirection("●", false)
+        startFrontCameraAnalysis()
     }
 
     fun applyEnabledState(enabled: Boolean) {
@@ -100,7 +119,7 @@ class FaceControlService : AccessibilityService(), LifecycleOwner {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         val type = event?.eventType ?: return
         if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED || type == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) {
-            val pkg = event.packageName?.toString() ?: return
+            val pkg = (event.packageName ?: rootInActiveWindow?.packageName)?.toString() ?: return
             if (pkg == packageName || pkg == "com.android.systemui") return
             if (pkg.contains("inputmethod") || pkg.contains("keyboard")) return
 
