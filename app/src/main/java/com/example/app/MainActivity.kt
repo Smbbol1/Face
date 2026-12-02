@@ -283,6 +283,7 @@ class MainActivity : AppCompatActivity() {
         val container = findViewById<LinearLayout>(R.id.containerGestures)
         val actions = GesturePrefs.FaceAction.values()
         val actionLabels = actions.map { it.label }
+        val gestureSpinners = mutableListOf<Pair<GesturePrefs.FaceGesture, Spinner>>()
 
         GesturePrefs.FaceGesture.values().forEach { gesture ->
             val title = TextView(this).apply {
@@ -310,6 +311,7 @@ class MainActivity : AppCompatActivity() {
                 override fun onNothingSelected(parent: AdapterView<*>?) = Unit
             }
 
+            gestureSpinners.add(gesture to spinner)
             container.addView(title)
             container.addView(spinner)
         }
@@ -328,14 +330,22 @@ class MainActivity : AppCompatActivity() {
             }
             layoutParams = lp
             setOnClickListener {
-                val sliderAngle = findViewById<Slider>(R.id.sliderAngle)
-                val sliderCooldown = findViewById<Slider>(R.id.sliderCooldown)
-                GesturePrefs.setAngleThreshold(this@MainActivity, sliderAngle.value)
-                GesturePrefs.setCooldownMs(this@MainActivity, sliderCooldown.value.toLong())
+                gestureSpinners.forEach { (gesture, sp) ->
+                    val pos = sp.selectedItemPosition
+                    if (pos in actions.indices) {
+                        GesturePrefs.setAction(this@MainActivity, gesture, actions[pos])
+                    }
+                }
+                findViewById<Slider?>(R.id.sliderAngle)?.let {
+                    GesturePrefs.setAngleThreshold(this@MainActivity, it.value)
+                }
+                findViewById<Slider?>(R.id.sliderCooldown)?.let {
+                    GesturePrefs.setCooldownMs(this@MainActivity, it.value.toLong())
+                }
                 refreshStatus()
                 Toast.makeText(
                     this@MainActivity,
-                    "Configuración guardada: gestos, sensibilidad y app (${GesturePrefs.getTargetAppName(this@MainActivity)})",
+                    "Configuración guardada: ${gestureSpinners.size} gestos, sensibilidad y app (${GesturePrefs.getTargetAppName(this@MainActivity)})",
                     Toast.LENGTH_LONG
                 ).show()
             }
