@@ -28,20 +28,31 @@ object FaceActionExecutor {
         val safeX = w * 0.42f
 
         when (action) {
-            GesturePrefs.FaceAction.NONE -> Unit
-            GesturePrefs.FaceAction.SWIPE_UP -> dispatchSwipe(service, safeX, h * 0.82f, safeX, h * 0.18f, 420L)
-            GesturePrefs.FaceAction.SWIPE_DOWN -> dispatchSwipe(service, safeX, h * 0.20f, safeX, h * 0.82f, 420L)
-            GesturePrefs.FaceAction.SWIPE_LEFT -> dispatchSwipe(service, w * 0.85f, cy, w * 0.15f, cy, 380L)
-            GesturePrefs.FaceAction.SWIPE_RIGHT -> dispatchSwipe(service, w * 0.15f, cy, w * 0.85f, cy, 380L)
-            GesturePrefs.FaceAction.TAP_CENTER -> dispatchTap(service, safeX, cy)
-            GesturePrefs.FaceAction.DOUBLE_TAP -> {
-                dispatchTap(service, cx, cy)
-                Handler(Looper.getMainLooper()).postDelayed({ dispatchTap(service, cx, cy) }, 110L)
-            }
-            GesturePrefs.FaceAction.GLOBAL_BACK -> service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
-            GesturePrefs.FaceAction.GLOBAL_HOME -> service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
-            GesturePrefs.FaceAction.GLOBAL_RECENTS -> service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_RECENTS)
-            GesturePrefs.FaceAction.OPEN_TARGET_APP -> openTargetApp(service)
+            FaceAction.NONE -> Unit
+            FaceAction.CENTER_UP -> performSwipe(cx, cy, cx, height * 0.15f, 200L)
+            FaceAction.CENTER_DOWN -> performSwipe(cx, cy, cx, height * 0.85f, 200L)
+            FaceAction.CENTER_LEFT -> performSwipe(cx, cy, width * 0.12f, cy, 190L)
+            FaceAction.CENTER_RIGHT -> performSwipe(cx, cy, width * 0.88f, cy, 190L)
+            FaceAction.CENTER_UP_LEFT -> performSwipe(cx, cy, width * 0.15f, height * 0.18f, 210L)
+            FaceAction.CENTER_UP_RIGHT -> performSwipe(cx, cy, width * 0.85f, height * 0.18f, 210L)
+            FaceAction.CENTER_DOWN_LEFT -> performSwipe(cx, cy, width * 0.15f, height * 0.82f, 210L)
+            FaceAction.CENTER_DOWN_RIGHT -> performSwipe(cx, cy, width * 0.85f, height * 0.82f, 210L)
+            FaceAction.THREE_QUARTER_UP -> performSwipe(cx, height * 0.75f, cx, height * 0.15f, 230L)
+            FaceAction.THREE_QUARTER_DOWN -> performSwipe(cx, height * 0.25f, cx, height * 0.85f, 230L)
+            FaceAction.THREE_QUARTER_LEFT -> performSwipe(width * 0.75f, cy, width * 0.12f, cy, 220L)
+            FaceAction.THREE_QUARTER_RIGHT -> performSwipe(width * 0.25f, cy, width * 0.88f, cy, 220L)
+            FaceAction.THREE_QUARTER_UP_LEFT -> performSwipe(width * 0.75f, height * 0.75f, width * 0.15f, height * 0.15f, 240L)
+            FaceAction.THREE_QUARTER_UP_RIGHT -> performSwipe(width * 0.25f, height * 0.75f, width * 0.85f, height * 0.15f, 240L)
+            FaceAction.THREE_QUARTER_DOWN_LEFT -> performSwipe(width * 0.75f, height * 0.25f, width * 0.15f, height * 0.85f, 240L)
+            FaceAction.THREE_QUARTER_DOWN_RIGHT -> performSwipe(width * 0.25f, height * 0.25f, width * 0.85f, height * 0.85f, 240L)
+            FaceAction.SHORT_UP -> performSwipe(cx, height * 0.58f, cx, height * 0.42f, 150L)
+            FaceAction.SHORT_DOWN -> performSwipe(cx, height * 0.42f, cx, height * 0.58f, 150L)
+            FaceAction.SHORT_LEFT -> performSwipe(width * 0.62f, cy, width * 0.38f, cy, 150L)
+            FaceAction.SHORT_RIGHT -> performSwipe(width * 0.38f, cy, width * 0.62f, cy, 150L)
+            FaceAction.EDGE_BOTTOM_UP -> performSwipe(cx, height * 0.96f, cx, height * 0.35f, 240L)
+            FaceAction.EDGE_TOP_DOWN -> performSwipe(cx, height * 0.04f, cx, height * 0.65f, 240L)
+            FaceAction.EDGE_LEFT_RIGHT -> performSwipe(width * 0.03f, cy, width * 0.70f, cy, 220L)
+            FaceAction.EDGE_RIGHT_LEFT -> performSwipe(width * 0.97f, cy, width * 0.30f, cy, 220L)
         }
     }
 

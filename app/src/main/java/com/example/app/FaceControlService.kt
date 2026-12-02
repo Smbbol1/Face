@@ -17,6 +17,7 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.face.Face
+import com.google.mlkit.vision.face.FaceLandmark
 import com.google.mlkit.vision.face.FaceDetection
 import com.google.mlkit.vision.face.FaceDetector
 import com.google.mlkit.vision.face.FaceDetectorOptions
@@ -170,6 +171,7 @@ class FaceControlService : AccessibilityService(), LifecycleOwner {
             val options = FaceDetectorOptions.Builder()
                 .setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_FAST)
                 .setClassificationMode(FaceDetectorOptions.CLASSIFICATION_MODE_ALL)
+            .setLandmarkMode(FaceDetectorOptions.LANDMARK_MODE_ALL)
                 .build()
             val detector = FaceDetection.getClient(options)
             activeDetector = detector
@@ -216,50 +218,65 @@ class FaceControlService : AccessibilityService(), LifecycleOwner {
     }
 
     private fun evaluateFace(face: Face) {
-        if (!GesturePrefs.isControlEnabled(this) || overlayManager.isPausedByUser) return
+        val threshold = GesturePrefs.getThreshold(this)
+        val cooldown = GesturePrefs.getCooldown(this)
         val now = System.currentTimeMillis()
-        if (now - lastTriggerTime < GesturePrefs.getCooldownMs(this)) return
+        if (now - lastGestureTime < cooldown) return
 
-        val threshold = GesturePrefs.getAngleThreshold(this)
         val pitch = face.headEulerAngleX
         val yaw = face.headEulerAngleY
         val roll = face.headEulerAngleZ
-        lastFaceAngles = "Pitch=${pitch.toInt()}° Yaw=${yaw.toInt()}° Roll=${roll.toInt()}° (Umbral=${threshold.toInt()}°)"
-        val leftOpen = face.leftEyeOpenProbability ?: 1f
-        val rightOpen = face.rightEyeOpenProbability ?: 1f
-        val smileProb = face.smilingProbability ?: 0f
 
-        val detected: GesturePrefs.FaceGesture? = when {
-            pitch > threshold -> GesturePrefs.FaceGesture.HEAD_UP
-            pitch < -threshold -> GesturePrefs.FaceGesture.HEAD_DOWN
-            yaw > threshold + 4f -> GesturePrefs.FaceGesture.HEAD_LEFT
-            yaw < -(threshold + 4f) -> GesturePrefs.FaceGesture.HEAD_RIGHT
-            roll > threshold + 2f -> GesturePrefs.FaceGesture.TILT_LEFT
-            roll < -(threshold + 2f) -> GesturePrefs.FaceGesture.TILT_RIGHT
-            leftOpen < 0.22f && rightOpen < 0.22f -> GesturePrefs.FaceGesture.BLINK_BOTH
-            smileProb > 0.78f -> GesturePrefs.FaceGesture.SMILE
+        val leftEye = face.leftEyeOpenProbability ?: -1f
+        val rightEye = face.rightEyeOpenProbability ?: -1f
+        val smile = face.smilingProbability ?: -1f
+
+        val mouthBottom = face.getLandmark(FaceLandmark.MOUTH_BOTTOM)?.position
+        val mouthLeft = face.getLandmark(FaceLandmark.MOUTH_LEFT)?.position
+        val mouthRight = face.getLandmark(FaceLandmark.MOUTH_RIGHT)?.position
+        val noseBase = face.getLandmark(FaceLandmark.NOSE_BASE)?.position
+
+        var mouthOpenRatio = 0f
+        if (mouthBottom != null && mouthLeft != null && mouthRight != null && noseBase != null) {
+            val mouthWidth = kotlin.math.hypot(
+                (mouthRight.x - mouthLeft.x).toDouble(),
+                (mouthRight.y - mouthLeft.y).toDouble()
+            ).toFloat().coerceAtLeast(1f)
+            val mouthCenterY = (mouthLeft.y + mouthRight.y) * 0.5f
+            val lipDrop = (mouthBottom.y - mouthCenterY).coerceAtLeast(0f)
+            mouthOpenRatio = lipDrop / mouthWidth
+        }
+
+        val diag = threshold * 0.8f
+        val detected: FaceGesture? = when {
+            pitch > diag && yaw > diag -> FaceGesture.HEAD_UP_LEFT
+            pitch > diag && yaw < -diag -> FaceGesture.HEAD_UP_RIGHT
+            pitch < -diag && yaw > diag -> FaceGesture.HEAD_DOWN_LEFT
+            pitch < -diag && yaw < -diag -> FaceGesture.HEAD_DOWN_RIGHT
+            pitch > threshold -> FaceGesture.HEAD_UP
+            pitch < -threshold -> FaceGesture.HEAD_DOWN
+            yaw > threshold -> FaceGesture.HEAD_LEFT
+            yaw < -threshold -> FaceGesture.HEAD_RIGHT
+            roll > threshold -> FaceGesture.TILT_RIGHT
+            roll < -threshold -> FaceGesture.TILT_LEFT
+            leftEye in 0f..0.22f && rightEye in 0f..0.22f -> FaceGesture.BLINK_BOTH
+            leftEye in 0f..0.22f && rightEye > 0.65f -> FaceGesture.WINK_LEFT
+            rightEye in 0f..0.22f && leftEye > 0.65f -> FaceGesture.WINK_RIGHT
+            leftEye > 0.96f && rightEye > 0.96f && mouthOpenRatio < 0.25f -> FaceGesture.EYES_WIDE
+            mouthOpenRatio > 0.68f -> FaceGesture.TONGUE_OUT
+            mouthOpenRatio > 0.48f -> FaceGesture.MOUTH_WIDE_OPEN
+            mouthOpenRatio > 0.30f -> FaceGesture.MOUTH_OPEN
+            smile > 0.85f -> FaceGesture.BIG_SMILE
+            smile > 0.55f -> FaceGesture.SMILE
+            mouthBottom != null && mouthLeft != null && mouthRight != null && mouthOpenRatio in 0.01f..0.06f && smile in 0f..0.05f -> FaceGesture.LIPS_PRESSED
             else -> null
         }
 
         if (detected != null) {
             val action = GesturePrefs.getAction(this, detected)
-            if (action != GesturePrefs.FaceAction.NONE) {
-                lastTriggerTime = now
-                lastDetectedLabel = "${detected.label} -> ${action.label}"
-                onGestureListener?.invoke(lastDetectedLabel)
-                val arrow = when (detected) {
-                    GesturePrefs.FaceGesture.HEAD_UP -> "▲"
-                    GesturePrefs.FaceGesture.HEAD_DOWN -> "▼"
-                    GesturePrefs.FaceGesture.HEAD_LEFT -> "◀"
-                    GesturePrefs.FaceGesture.HEAD_RIGHT -> "▶"
-                    GesturePrefs.FaceGesture.TILT_LEFT -> "↶"
-                    GesturePrefs.FaceGesture.TILT_RIGHT -> "↷"
-                    GesturePrefs.FaceGesture.BLINK_BOTH -> "◉"
-                    GesturePrefs.FaceGesture.SMILE -> "★"
-                }
-                overlayManager.updateDirection(arrow, true)
-                uiHandler.postDelayed({ overlayManager.updateDirection("●", false) }, 650L)
-                FaceActionExecutor.execute(this, action)
+            if (action != FaceAction.NONE) {
+                lastGestureTime = now
+                executor.execute(action)
             }
         }
     }
