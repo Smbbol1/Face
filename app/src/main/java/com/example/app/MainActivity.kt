@@ -128,6 +128,29 @@ class MainActivity : AppCompatActivity() {
         }
         (btnAcc.parent as? LinearLayout)?.addView(btnCopyAudit)
 
+        val btnTestSwipe = MaterialButton(this).apply {
+            text = "PROBAR DESLIZAMIENTO EN PANTALLA AHORA"
+            textSize = 13f
+            cornerRadius = (12 * resources.displayMetrics.density).toInt()
+            setBackgroundColor(Color.parseColor("#263348"))
+            setTextColor(Color.parseColor("#10B981"))
+            setOnClickListener {
+                val svc = FaceControlService.instance
+                if (svc == null) {
+                    Toast.makeText(this@MainActivity, "Activa primero el Servicio de Accesibilidad", Toast.LENGTH_SHORT).show()
+                } else {
+                    val okGestures = svc.hasRealGestureCapability()
+                    FaceActionExecutor.execute(svc, GesturePrefs.FaceAction.THREE_QUARTER_UP)
+                    Toast.makeText(
+                        this@MainActivity,
+                        "Prueba ejecutada (canPerformGestures=$okGestures)",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
+        }
+        (btnAcc.parent as? LinearLayout)?.addView(btnTestSwipe)
+
         setupSliders()
         setupAppSelector()
         buildGestureRows()
@@ -290,5 +313,33 @@ class MainActivity : AppCompatActivity() {
             container.addView(title)
             container.addView(spinner)
         }
+
+        val btnSaveAll = MaterialButton(this).apply {
+            text = "GUARDAR TODOS LOS CAMBIOS ✓"
+            textSize = 15f
+            cornerRadius = (12 * resources.displayMetrics.density).toInt()
+            setBackgroundColor(Color.parseColor("#10B981"))
+            setTextColor(Color.parseColor("#0F172A"))
+            val lp = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                (52 * resources.displayMetrics.density).toInt()
+            ).apply {
+                topMargin = (20 * resources.displayMetrics.density).toInt()
+            }
+            layoutParams = lp
+            setOnClickListener {
+                val sliderAngle = findViewById<Slider>(R.id.sliderAngle)
+                val sliderCooldown = findViewById<Slider>(R.id.sliderCooldown)
+                GesturePrefs.setAngleThreshold(this@MainActivity, sliderAngle.value)
+                GesturePrefs.setCooldownMs(this@MainActivity, sliderCooldown.value.toLong())
+                refreshStatus()
+                Toast.makeText(
+                    this@MainActivity,
+                    "Configuración guardada: gestos, sensibilidad y app (${GesturePrefs.getTargetAppName(this@MainActivity)})",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }
+        container.addView(btnSaveAll)
     }
 }

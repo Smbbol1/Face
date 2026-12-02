@@ -64,10 +64,12 @@ class FaceControlService : AccessibilityService(), LifecycleOwner {
         isRunning = true
         lifecycleRegistry.currentState = Lifecycle.State.STARTED
         lifecycleRegistry.currentState = Lifecycle.State.RESUMED
-        serviceInfo = serviceInfo?.apply {
-            eventTypes = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED or AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
-            feedbackType = android.accessibilityservice.AccessibilityServiceInfo.FEEDBACK_GENERIC
-            notificationTimeout = 100L
+        val currentInfo = serviceInfo
+        if (currentInfo != null) {
+            currentInfo.eventTypes = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED or AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
+            currentInfo.feedbackType = android.accessibilityservice.AccessibilityServiceInfo.FEEDBACK_GENERIC
+            currentInfo.notificationTimeout = 100L
+            serviceInfo = currentInfo
         }
         val currentPkg = rootInActiveWindow?.packageName?.toString()
         if (currentPkg != null && isTargetOrTikTok(currentPkg)) {
