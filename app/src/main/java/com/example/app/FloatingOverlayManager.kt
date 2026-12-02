@@ -2,6 +2,7 @@ package com.example.app
 
 import android.app.AlertDialog
 import android.content.Context
+import android.content.Intent
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -96,6 +97,8 @@ class FloatingOverlayManager(private val context: Context) {
         }
     }
 
+    fun isShowing(): Boolean = bubbleView != null
+
     fun hide() {
         bubbleView?.let {
             try { windowManager.removeView(it) } catch (_: Exception) {}
@@ -109,14 +112,18 @@ class FloatingOverlayManager(private val context: Context) {
         }
     }
 
-private fun setupTouchAndLongPress(view: FaceIndicatorView) {
+    private fun setupTouchAndLongPress(view: FaceIndicatorView) {
         var initX = 0
         var initY = 0
         var touchX = 0f
         var touchY = 0f
         var moved = false
+        var longPressed = false
         val longPressRunnable = Runnable {
-            if (!moved) showQuickSettingsDialog()
+            if (!moved) {
+                longPressed = true
+                showQuickSettingsDialog()
+            }
         }
 
         view.setOnTouchListener { _, event ->
@@ -128,7 +135,8 @@ private fun setupTouchAndLongPress(view: FaceIndicatorView) {
                     touchX = event.rawX
                     touchY = event.rawY
                     moved = false
-                    handler.postDelayed(longPressRunnable, 750L)
+                    longPressed = false
+                    handler.postDelayed(longPressRunnable, 700L)
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
@@ -143,7 +151,14 @@ private fun setupTouchAndLongPress(view: FaceIndicatorView) {
                     try { windowManager.updateViewLayout(view, p) } catch (_: Exception) {}
                     true
                 }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                MotionEvent.ACTION_UP -> {
+                    handler.removeCallbacks(longPressRunnable)
+                    if (!moved && !longPressed) {
+                        FaceControlService.instance?.toggleQuickPauseFromBubble()
+                    }
+                    true
+                }
+                MotionEvent.ACTION_CANCEL -> {
                     handler.removeCallbacks(longPressRunnable)
                     true
                 }
@@ -213,10 +228,18 @@ private fun setupTouchAndLongPress(view: FaceIndicatorView) {
 
         val dialog = AlertDialog.Builder(context)
             .setView(box)
-            .setPositiveButton("Listo", null)
-            .setNeutralButton(if (isPausedByUser) "Reanudar Control" else "Pausar Control") { _, _ ->
-                isPausedByUser = !isPausedByUser
-                updateDirection(if (isPausedByUser) "II" else "●", false)
+            .setPositiveButton("Ajustes") { _, _ ->
+                val intent = Intent(context, MainActivity::class.java).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                }
+                context.startActivity(intent)
+            }
+            .setNeutralButton(if (isPausedByUser) "Reanudar" else "Pausar") { _, _ ->
+                FaceControlService.instance?.toggleQuickPauseFromBubble()
+            }
+            .setNegativeButton("Apagar y ocultar") { _, _ ->
+                GesturePrefs.setControlEnabled(context, false)
+                FaceControlService.instance?.applyEnabledState(false)
             }
             .create()
 
