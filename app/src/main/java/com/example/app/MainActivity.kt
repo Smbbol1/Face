@@ -1,7 +1,11 @@
 package com.example.app
 
 import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
+import android.widget.Toast
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.net.Uri
@@ -94,6 +98,22 @@ class MainActivity : AppCompatActivity() {
             }
         }
         (btnAcc.parent as? LinearLayout)?.addView(btnLaunchWithBubble)
+
+        val btnCopyAudit = MaterialButton(this).apply {
+            text = "COPIAR REPORTE DE AUDITORIA"
+            textSize = 13f
+            cornerRadius = (12 * resources.displayMetrics.density).toInt()
+            setBackgroundColor(Color.parseColor("#263348"))
+            setTextColor(Color.parseColor("#F8FAFC"))
+            setOnClickListener {
+                val report = FaceControlService.instance?.buildAuditReport()
+                    ?: "=== REPORTE AUDITORIA FACEPILOT ===\nServicio activo: false\nPermiso camara: ${ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED}\nControl habilitado: ${GesturePrefs.isControlEnabled(this@MainActivity)}"
+                val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                cm.setPrimaryClip(ClipData.newPlainText("FacePilot Audit", report))
+                Toast.makeText(this@MainActivity, "Reporte copiado al portapapeles", Toast.LENGTH_SHORT).show()
+            }
+        }
+        (btnAcc.parent as? LinearLayout)?.addView(btnCopyAudit)
 
         setupSliders()
         setupAppSelector()

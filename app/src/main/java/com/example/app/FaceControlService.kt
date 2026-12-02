@@ -41,6 +41,9 @@ class FaceControlService : AccessibilityService(), LifecycleOwner {
         var instance: FaceControlService? = null
         var isRunning = false
         var lastDetectedLabel = "Ninguno"
+        var lastCameraStatus = "Camara no iniciada"
+        var lastFaceAngles = "Sin rostro detectado"
+        var lastActivePkg = "Ninguno"
         var onGestureListener: ((String) -> Unit)? = null
     }
 
@@ -123,6 +126,7 @@ class FaceControlService : AccessibilityService(), LifecycleOwner {
             if (pkg == packageName || pkg == "com.android.systemui") return
             if (pkg.contains("inputmethod") || pkg.contains("keyboard")) return
 
+            lastActivePkg = pkg
             val inTarget = isTargetOrTikTok(pkg)
             if (inTarget == isInTargetApp && overlayManager.isShowing()) return
             isInTargetApp = inTarget
@@ -176,14 +180,17 @@ class FaceControlService : AccessibilityService(), LifecycleOwner {
             try {
                 provider.unbindAll()
                 provider.bindToLifecycle(this, CameraSelector.DEFAULT_FRONT_CAMERA, analysis)
-            } catch (_: Exception) {
+                lastCameraStatus = "Camara frontal ACTIVA"
+            } catch (e: Exception) {
                 isCameraRunning = false
+                lastCameraStatus = "Error camara: ${e.message}"
             }
         }, ContextCompat.getMainExecutor(this))
     }
 
     private fun stopCameraAnalysis() {
         isCameraRunning = false
+        lastCameraStatus = "Camara apagada (ahorro bateria)"
         try {
             cameraProvider?.unbindAll()
         } catch (_: Exception) {
@@ -217,6 +224,7 @@ class FaceControlService : AccessibilityService(), LifecycleOwner {
         val pitch = face.headEulerAngleX
         val yaw = face.headEulerAngleY
         val roll = face.headEulerAngleZ
+        lastFaceAngles = "Pitch=${pitch.toInt()}° Yaw=${yaw.toInt()}° Roll=${roll.toInt()}° (Umbral=${threshold.toInt()}°)"
         val leftOpen = face.leftEyeOpenProbability ?: 1f
         val rightOpen = face.rightEyeOpenProbability ?: 1f
         val smileProb = face.smilingProbability ?: 0f
@@ -253,6 +261,24 @@ class FaceControlService : AccessibilityService(), LifecycleOwner {
                 uiHandler.postDelayed({ overlayManager.updateDirection("●", false) }, 650L)
                 FaceActionExecutor.execute(this, action)
             }
+        }
+    }
+
+    fun buildAuditReport(): String {
+        val caps = serviceInfo?.capabilities ?: 0
+        val canGestures = (caps and android.accessibilityservice.AccessibilityServiceInfo.CAPABILITY_CAN_PERFORM_GESTURES) != 0
+        return buildString {
+            appendLine("=== REPORTE AUDITORIA FACEPILOT ===")
+            appendLine("Servicio activo: $isRunning")
+            appendLine("Permiso gestos tactiles (canPerformGestures): $canGestures")
+            appendLine("Control habilitado en prefs: ${GesturePrefs.isControlEnabled(this@FaceControlService)}")
+            appendLine("En app objetivo: $isInTargetApp | Burbuja visible: ${overlayManager.isShowing()} | Pausado usuario: ${overlayManager.isPausedByUser}")
+            appendLine("App objetivo: ${GesturePrefs.getTargetAppName(this@FaceControlService)} (${GesturePrefs.getTargetPackage(this@FaceControlService)})")
+            appendLine("Ultima ventana detectada: $lastActivePkg")
+            appendLine("Estado camara: $lastCameraStatus")
+            appendLine("Ultima lectura rostro: $lastFaceAngles")
+            appendLine("Ultimo gesto detectado: $lastDetectedLabel")
+            appendLine("Resultado ejecucion tactil: ${FaceActionExecutor.lastDispatchResult}")
         }
     }
 

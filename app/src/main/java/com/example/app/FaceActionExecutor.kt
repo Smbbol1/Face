@@ -2,18 +2,27 @@ package com.example.app
 
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
+import android.content.Context
 import android.content.Intent
 import android.graphics.Path
+import android.graphics.Point
 import android.os.Handler
 import android.os.Looper
+import android.view.WindowManager
 import android.widget.Toast
 
 object FaceActionExecutor {
 
+    private val mainHandler = Handler(Looper.getMainLooper())
+    var lastDispatchResult = "Sin gestos ejecutados aun"
+
     fun execute(service: AccessibilityService, action: GesturePrefs.FaceAction) {
-        val dm = service.resources.displayMetrics
-        val w = dm.widthPixels.toFloat()
-        val h = dm.heightPixels.toFloat()
+        val wm = service.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        val size = Point()
+        @Suppress("DEPRECATION")
+        wm.defaultDisplay.getRealSize(size)
+        val w = if (size.x > 0) size.x.toFloat() else service.resources.displayMetrics.widthPixels.toFloat()
+        val h = if (size.y > 0) size.y.toFloat() else service.resources.displayMetrics.heightPixels.toFloat()
         val cx = w * 0.5f
         val cy = h * 0.5f
         val safeX = w * 0.42f
@@ -36,21 +45,42 @@ object FaceActionExecutor {
         }
     }
 
-    private fun dispatchSwipe(service: AccessibilityService, x1: Float, y1: Float, x2: Float, y2: Float, duration: Long) {
-        val path = Path().apply {
-            moveTo(x1, y1)
-            lineTo(x2, y2)
+    private fun buildCallback(desc: String): AccessibilityService.GestureResultCallback {
+        return object : AccessibilityService.GestureResultCallback() {
+            override fun onCompleted(gestureDescription: GestureDescription?) {
+                lastDispatchResult = "OK: $desc completado"
+            }
+            override fun onCancelled(gestureDescription: GestureDescription?) {
+                lastDispatchResult = "CANCELADO: $desc rechazado por el sistema"
+            }
         }
-        val stroke = GestureDescription.StrokeDescription(path, 0L, duration)
-        val gesture = GestureDescription.Builder().addStroke(stroke).build()
-        service.dispatchGesture(gesture, null, null)
+    }
+
+    private fun dispatchSwipe(service: AccessibilityService, x1: Float, y1: Float, x2: Float, y2: Float, duration: Long) {
+        mainHandler.post {
+            val path = Path().apply {
+                moveTo(x1, y1)
+                lineTo(x2, y2)
+            }
+            val stroke = GestureDescription.StrokeDescription(path, 0L, duration)
+            val gesture = GestureDescription.Builder().addStroke(stroke).build()
+            val sent = service.dispatchGesture(gesture, buildCallback("Swipe (${x1.toInt()},${y1.toInt()}->${x2.toInt()},${y2.toInt()})"), null)
+            if (!sent) {
+                lastDispatchResult = "ERROR: dispatchGesture devolvio false (revisar permiso gestos)"
+            }
+        }
     }
 
     private fun dispatchTap(service: AccessibilityService, x: Float, y: Float) {
-        val path = Path().apply { moveTo(x, y) }
-        val stroke = GestureDescription.StrokeDescription(path, 0L, 60L)
-        val gesture = GestureDescription.Builder().addStroke(stroke).build()
-        service.dispatchGesture(gesture, null, null)
+        mainHandler.post {
+            val path = Path().apply { moveTo(x, y) }
+            val stroke = GestureDescription.StrokeDescription(path, 0L, 80L)
+            val gesture = GestureDescription.Builder().addStroke(stroke).build()
+            val sent = service.dispatchGesture(gesture, buildCallback("Tap (${x.toInt()},${y.toInt()})"), null)
+            if (!sent) {
+                lastDispatchResult = "ERROR: dispatchGesture Tap devolvio false"
+            }
+        }
     }
 
     private fun openTargetApp(service: AccessibilityService) {
