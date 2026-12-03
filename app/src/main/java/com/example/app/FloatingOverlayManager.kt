@@ -478,28 +478,39 @@ class FloatingOverlayManager(private val context: Context) {
     }
 
     private class CursorView(context: Context) : View(context) {
-        private val outerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            strokeWidth = 5f
-            color = Color.parseColor("#00E5FF")
-        }
         private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.FILL
-            color = Color.argb(110, 16, 185, 129)
+            color = Color.parseColor("#00E5FF")
         }
-        private val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.FILL
-            color = Color.WHITE
+        private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 4.5f
+            strokeJoin = Paint.Join.ROUND
+            color = Color.parseColor("#0F172A")
+        }
+        private val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 3f
+            color = Color.argb(170, 16, 185, 129)
         }
 
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
-            val cx = width / 2f
-            val cy = height / 2f
-            val r = (width / 2f) - 4f
-            canvas.drawCircle(cx, cy, r, fillPaint)
-            canvas.drawCircle(cx, cy, r, outerPaint)
-            canvas.drawCircle(cx, cy, 5f, dotPaint)
+            val w = width.toFloat()
+            val h = height.toFloat()
+            canvas.drawCircle(w * 0.25f, h * 0.25f, w * 0.18f, ringPaint)
+            val arrow = Path().apply {
+                moveTo(w * 0.18f, h * 0.14f)
+                lineTo(w * 0.18f, h * 0.86f)
+                lineTo(w * 0.38f, h * 0.68f)
+                lineTo(w * 0.54f, h * 0.92f)
+                lineTo(w * 0.66f, h * 0.85f)
+                lineTo(w * 0.50f, h * 0.61f)
+                lineTo(w * 0.78f, h * 0.61f)
+                close()
+            }
+            canvas.drawPath(arrow, fillPaint)
+            canvas.drawPath(arrow, strokePaint)
         }
     }
 }

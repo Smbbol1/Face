@@ -32,6 +32,7 @@ class FaceControlService : AccessibilityService(), LifecycleOwner {
     private var cameraProvider: ProcessCameraProvider? = null
     private var activeDetector: FaceDetector? = null
     private var isCameraRunning = false
+    private var preferredRotationOverride: Int? = null
     private var isInTargetApp = false
     private val uiHandler = Handler(Looper.getMainLooper())
     private var lastTriggerTime = 0L
@@ -120,6 +121,7 @@ class FaceControlService : AccessibilityService(), LifecycleOwner {
         if (enabled && isInTargetApp) {
             overlayManager.isPausedByUser = false
             overlayManager.show()
+            if (GesturePrefs.isCursorMode(this)) overlayManager.showCursor()
             overlayManager.updateDirection("●", false)
             startFrontCameraAnalysis()
         } else {
@@ -169,9 +171,11 @@ class FaceControlService : AccessibilityService(), LifecycleOwner {
                 overlayManager.isPausedByUser = !enabled
                 overlayManager.show()
                 if (enabled) {
+                    if (GesturePrefs.isCursorMode(this)) overlayManager.showCursor()
                     overlayManager.updateDirection("●", false)
                     startFrontCameraAnalysis()
                 } else {
+                    overlayManager.hideCursor()
                     overlayManager.updateDirection("II", false)
                     stopCameraAnalysis()
                 }
@@ -203,10 +207,12 @@ class FaceControlService : AccessibilityService(), LifecycleOwner {
                 .setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_FAST)
                 .setContourMode(FaceDetectorOptions.CONTOUR_MODE_ALL)
                 .setClassificationMode(FaceDetectorOptions.CLASSIFICATION_MODE_ALL)
+                .setMinFaceSize(0.10f)
                 .build()
             val detector = FaceDetection.getClient(options)
             activeDetector = detector
             val analysis = ImageAnalysis.Builder()
+                .setTargetResolution(android.util.Size(640, 480))
                 .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                 .build()
             analysis.setAnalyzer(cameraExecutor) { proxy -> processFrame(proxy, detector) }
@@ -249,12 +255,17 @@ class FaceControlService : AccessibilityService(), LifecycleOwner {
             frameCounter = 0
             lastFpsTimestamp = nowMs
         }
-        val image = InputImage.fromMediaImage(mediaImage, proxy.imageInfo.rotationDegrees)
+        val baseRot = proxy.imageInfo.rotationDegrees
+        val rotToUse = preferredRotationOverride ?: baseRot
+        val image = InputImage.fromMediaImage(mediaImage, rotToUse)
         detector.process(image)
             .addOnSuccessListener { faces ->
                 val f = faces.firstOrNull()
                 if (f == null) {
-                    lastFaceAngles = "SIN ROSTRO EN ENCUADRE (revisa luz/camara frontal)"
+                    val candidates = listOf(0, 90, 180, 270)
+                    val nextIdx = (candidates.indexOf(rotToUse) + 1) % candidates.size
+                    preferredRotationOverride = candidates[nextIdx]
+                    lastFaceAngles = "SIN ROSTRO (${proxy.width}x${proxy.height} probando rot=${rotToUse}°)"
                 } else {
                     evaluateFace(f)
                 }
