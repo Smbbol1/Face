@@ -410,7 +410,8 @@ class MainActivity : AppCompatActivity() {
         parent.addView(btnPilot)
 
         val rawFast = GesturePrefs.getFastSpeedThreshold(this).coerceIn(25f, 110f)
-        val curFast = 25f + (kotlin.math.round((rawFast - 25f) / 5f) * 5f)
+        val rawFast = GesturePrefs.getFastSpeedThreshold(this).coerceIn(25f, 110f)
+        val curFast = (25 + (((rawFast - 25f) / 5f).toInt() * 5)).toFloat().coerceIn(25f, 110f)
         val tvFast = TextView(this).apply {
             text = "Umbral movimiento rápido: ${curFast.toInt()} °/s"
             setTextColor(Color.parseColor("#F8FAFC"))
@@ -425,31 +426,32 @@ class MainActivity : AppCompatActivity() {
         }
         parent.addView(tvFast); parent.addView(slFast)
 
-        val rawMouth = GesturePrefs.getMouthSensitivity(this).coerceIn(0.03f, 0.14f)
-        val curMouth = (0.03f + (kotlin.math.round((rawMouth - 0.03f) / 0.005f) * 0.005f)).coerceIn(0.03f, 0.14f)
+        val rawMouthInt = (GesturePrefs.getMouthSensitivity(this) * 1000f).toInt().coerceIn(30, 140)
+        val curMouthInt = 30 + (((rawMouthInt - 30) / 5) * 5)
         val tvMouth = TextView(this).apply {
-            text = "Sensibilidad apertura boca: ${String.format("%.3f", curMouth)}"
+            text = "Sensibilidad apertura boca: ${String.format("%.3f", curMouthInt / 1000f)}"
             setTextColor(Color.parseColor("#F8FAFC"))
             setPadding(0, (8 * dp).toInt(), 0, 0)
         }
         val slMouth = Slider(this).apply {
-            valueFrom = 0.03f; valueTo = 0.14f; stepSize = 0.005f; value = curMouth
+            valueFrom = 30f; valueTo = 140f; stepSize = 5f; value = curMouthInt.toFloat()
             addOnChangeListener { _, v, _ ->
-                tvMouth.text = "Sensibilidad apertura boca: ${String.format("%.3f", v)}"
-                GesturePrefs.setMouthSensitivity(this@MainActivity, v)
+                val ratio = v / 1000f
+                tvMouth.text = "Sensibilidad apertura boca: ${String.format("%.3f", ratio)}"
+                GesturePrefs.setMouthSensitivity(this@MainActivity, ratio)
             }
         }
         parent.addView(tvMouth); parent.addView(slMouth)
 
-        val rawBlink = GesturePrefs.getBlinkHoldMs(this).toFloat().coerceIn(120f, 700f)
-        val curBlink = 120f + (kotlin.math.round((rawBlink - 120f) / 20f) * 20f)
+        val rawBlink = GesturePrefs.getBlinkHoldMs(this).toInt().coerceIn(120, 700)
+        val curBlink = 120 + (((rawBlink - 120) / 20) * 20)
         val tvBlink = TextView(this).apply {
-            text = "Tiempo parpadeo sostenido: ${curBlink.toInt()} ms"
+            text = "Tiempo parpadeo sostenido: $curBlink ms"
             setTextColor(Color.parseColor("#F8FAFC"))
             setPadding(0, (8 * dp).toInt(), 0, 0)
         }
         val slBlink = Slider(this).apply {
-            valueFrom = 120f; valueTo = 700f; stepSize = 20f; value = curBlink
+            valueFrom = 120f; valueTo = 700f; stepSize = 20f; value = curBlink.toFloat()
             addOnChangeListener { _, v, _ ->
                 tvBlink.text = "Tiempo parpadeo sostenido: ${v.toInt()} ms"
                 GesturePrefs.setBlinkHoldMs(this@MainActivity, v.toLong())
@@ -457,15 +459,15 @@ class MainActivity : AppCompatActivity() {
         }
         parent.addView(tvBlink); parent.addView(slBlink)
 
-        val rawDouble = GesturePrefs.getDoubleGestureWindowMs(this).toFloat().coerceIn(500f, 1600f)
-        val curDouble = 500f + (kotlin.math.round((rawDouble - 500f) / 50f) * 50f)
+        val rawDouble = GesturePrefs.getDoubleGestureWindowMs(this).toInt().coerceIn(500, 1600)
+        val curDouble = 500 + (((rawDouble - 500) / 50) * 50)
         val tvDouble = TextView(this).apply {
-            text = "Ventana doble gesto lengua (2x): ${curDouble.toInt()} ms"
+            text = "Ventana doble gesto lengua (2x): $curDouble ms"
             setTextColor(Color.parseColor("#F8FAFC"))
             setPadding(0, (8 * dp).toInt(), 0, 0)
         }
         val slDouble = Slider(this).apply {
-            valueFrom = 500f; valueTo = 1600f; stepSize = 50f; value = curDouble
+            valueFrom = 500f; valueTo = 1600f; stepSize = 50f; value = curDouble.toFloat()
             addOnChangeListener { _, v, _ ->
                 tvDouble.text = "Ventana doble gesto lengua (2x): ${v.toInt()} ms"
                 GesturePrefs.setDoubleGestureWindowMs(this@MainActivity, v.toLong())
