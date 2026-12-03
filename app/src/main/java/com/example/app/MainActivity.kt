@@ -453,6 +453,7 @@ class MainActivity : AppCompatActivity() {
                     return@setOnClickListener
                 }
                 isPilotRunning = !isPilotRunning
+                if (isPilotRunning) FaceControlService.calibrateNeutralPose()
                 svc.setPilotTestMode(isPilotRunning)
                 text = if (isPilotRunning) "DETENER PRUEBA PILOTO EN VIVO" else "INICIAR PRUEBA PILOTO EN VIVO"
                 setBackgroundColor(if (isPilotRunning) Color.parseColor("#EF4444") else Color.parseColor("#10B981"))
@@ -460,6 +461,24 @@ class MainActivity : AppCompatActivity() {
             }
         }
         parent.addView(btnPilot)
+
+        val btnCalibrateZero = MaterialButton(this).apply {
+            text = "CALIBRAR POSTURA NEUTRA (0°)"
+            textSize = 12.5f
+            cornerRadius = (12 * dp).toInt()
+            setBackgroundColor(Color.parseColor("#0284C7"))
+            setTextColor(Color.WHITE)
+            val lp = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = (6 * dp).toInt() }
+            layoutParams = lp
+            setOnClickListener {
+                FaceControlService.calibrateNeutralPose()
+                Toast.makeText(this@MainActivity, "Postura actual fijada como 0° neutro", Toast.LENGTH_SHORT).show()
+            }
+        }
+        parent.addView(btnCalibrateZero)
 
         val rawFast = GesturePrefs.getFastSpeedThreshold(this).coerceIn(25f, 110f)
         val curFast = (25 + (((rawFast - 25f) / 5f).toInt() * 5)).toFloat().coerceIn(25f, 110f)

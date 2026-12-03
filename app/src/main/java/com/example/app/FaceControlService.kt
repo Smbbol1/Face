@@ -62,6 +62,13 @@ class FaceControlService : AccessibilityService(), LifecycleOwner {
         var liveMouthOpen = false
         var livePitchDeg = 0f
         var livePitchSpeed = 0f
+        var pitchBaseline = 0f
+        var yawBaseline = 0f
+        var baselineCalibrated = false
+
+        fun calibrateNeutralPose() {
+            baselineCalibrated = false
+        }
         var liveReactionMs = 0L
         var onLiveTelemetryListener: ((Boolean, Float, Float, Long, String) -> Unit)? = null
         private var frameCounter = 0
@@ -344,8 +351,15 @@ class FaceControlService : AccessibilityService(), LifecycleOwner {
         val blinkHoldRequired = GesturePrefs.getBlinkHoldMs(this)
         val doubleWindowMs = GesturePrefs.getDoubleGestureWindowMs(this)
 
-        val pitch = face.headEulerAngleX
-        val yaw = face.headEulerAngleY
+        val rawPitch = face.headEulerAngleX
+        val rawYaw = face.headEulerAngleY
+        if (!baselineCalibrated) {
+            pitchBaseline = rawPitch
+            yawBaseline = rawYaw
+            baselineCalibrated = true
+        }
+        val pitch = rawPitch - pitchBaseline
+        val yaw = rawYaw - yawBaseline
         val roll = face.headEulerAngleZ
 
         val dtSec = if (prevPitchTimeMs > 0L) ((now - prevPitchTimeMs).coerceAtLeast(15L) / 1000f) else 0.1f
@@ -438,29 +452,29 @@ class FaceControlService : AccessibilityService(), LifecycleOwner {
         val hasDownSlow = GesturePrefs.getAction(this, GesturePrefs.FaceGesture.HEAD_DOWN_SLOW) != GesturePrefs.FaceAction.NONE
 
         val detected: GesturePrefs.FaceGesture? = when {
-            !cursorActive && pitch > diagThresh && yaw > diagThresh -> GesturePrefs.FaceGesture.HEAD_UP_LEFT
-            !cursorActive && pitch > diagThresh && yaw < -diagThresh -> GesturePrefs.FaceGesture.HEAD_UP_RIGHT
-            !cursorActive && pitch < -diagThresh && yaw > diagThresh -> GesturePrefs.FaceGesture.HEAD_DOWN_LEFT
-            !cursorActive && pitch < -diagThresh && yaw < -diagThresh -> GesturePrefs.FaceGesture.HEAD_DOWN_RIGHT
-            !cursorActive && pitch > threshold && hasUpFast && pitchSpeed >= fastSpeedThresh -> GesturePrefs.FaceGesture.HEAD_UP_FAST
-            !cursorActive && pitch > threshold && hasUpSlow && pitchSpeed < fastSpeedThresh -> GesturePrefs.FaceGesture.HEAD_UP_SLOW
-            !cursorActive && pitch > threshold -> GesturePrefs.FaceGesture.HEAD_UP
-            !cursorActive && pitch < -threshold && hasDownFast && pitchSpeed >= fastSpeedThresh -> GesturePrefs.FaceGesture.HEAD_DOWN_FAST
-            !cursorActive && pitch < -threshold && hasDownSlow && pitchSpeed < fastSpeedThresh -> GesturePrefs.FaceGesture.HEAD_DOWN_SLOW
-            !cursorActive && pitch < -threshold -> GesturePrefs.FaceGesture.HEAD_DOWN
-            !cursorActive && yaw > threshold + 4f -> GesturePrefs.FaceGesture.HEAD_LEFT
-            !cursorActive && yaw < -(threshold + 4f) -> GesturePrefs.FaceGesture.HEAD_RIGHT
-            roll > threshold + 3f -> GesturePrefs.FaceGesture.TILT_LEFT
-            roll < -(threshold + 3f) -> GesturePrefs.FaceGesture.TILT_RIGHT
             sustainedBlink -> GesturePrefs.FaceGesture.BLINK_BOTH
             leftOpen < 0.20f && rightOpen > 0.70f -> GesturePrefs.FaceGesture.WINK_LEFT
             rightOpen < 0.20f && leftOpen > 0.70f -> GesturePrefs.FaceGesture.WINK_RIGHT
-            leftOpen > 0.97f && rightOpen > 0.97f -> GesturePrefs.FaceGesture.EYES_WIDE
             mouthGapRatio > (mouthThresh * 1.85f) -> GesturePrefs.FaceGesture.MOUTH_WIDE_OPEN
             mouthGapRatio > mouthThresh -> GesturePrefs.FaceGesture.MOUTH_OPEN
             mouthGapRatio < 0.010f && lipThicknessRatio < 0.040f -> GesturePrefs.FaceGesture.LIPS_PRESSED
             smileProb > 0.90f -> GesturePrefs.FaceGesture.BIG_SMILE
             smileProb > 0.68f -> GesturePrefs.FaceGesture.SMILE
+            leftOpen > 0.97f && rightOpen > 0.97f -> GesturePrefs.FaceGesture.EYES_WIDE
+            !cursorActive && !mouthIsOpenNow && pitch > diagThresh && yaw > diagThresh -> GesturePrefs.FaceGesture.HEAD_UP_LEFT
+            !cursorActive && !mouthIsOpenNow && pitch > diagThresh && yaw < -diagThresh -> GesturePrefs.FaceGesture.HEAD_UP_RIGHT
+            !cursorActive && !mouthIsOpenNow && pitch < -diagThresh && yaw > diagThresh -> GesturePrefs.FaceGesture.HEAD_DOWN_LEFT
+            !cursorActive && !mouthIsOpenNow && pitch < -diagThresh && yaw < -diagThresh -> GesturePrefs.FaceGesture.HEAD_DOWN_RIGHT
+            !cursorActive && !mouthIsOpenNow && pitch > threshold && hasUpFast && pitchSpeed >= fastSpeedThresh -> GesturePrefs.FaceGesture.HEAD_UP_FAST
+            !cursorActive && !mouthIsOpenNow && pitch > threshold && hasUpSlow && pitchSpeed < fastSpeedThresh -> GesturePrefs.FaceGesture.HEAD_UP_SLOW
+            !cursorActive && !mouthIsOpenNow && pitch > threshold -> GesturePrefs.FaceGesture.HEAD_UP
+            !cursorActive && !mouthIsOpenNow && pitch < -threshold && hasDownFast && pitchSpeed >= fastSpeedThresh -> GesturePrefs.FaceGesture.HEAD_DOWN_FAST
+            !cursorActive && !mouthIsOpenNow && pitch < -threshold && hasDownSlow && pitchSpeed < fastSpeedThresh -> GesturePrefs.FaceGesture.HEAD_DOWN_SLOW
+            !cursorActive && !mouthIsOpenNow && pitch < -threshold -> GesturePrefs.FaceGesture.HEAD_DOWN
+            !cursorActive && yaw > threshold + 4f -> GesturePrefs.FaceGesture.HEAD_LEFT
+            !cursorActive && yaw < -(threshold + 4f) -> GesturePrefs.FaceGesture.HEAD_RIGHT
+            roll > threshold + 3f -> GesturePrefs.FaceGesture.TILT_LEFT
+            roll < -(threshold + 3f) -> GesturePrefs.FaceGesture.TILT_RIGHT
             else -> null
         }
 
