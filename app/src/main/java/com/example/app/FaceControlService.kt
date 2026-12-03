@@ -61,8 +61,7 @@ class FaceControlService : AccessibilityService(), LifecycleOwner {
         }
 
         fun getAuditHistory(): String = synchronized(auditLog) {
-            if (auditLog.isEmpty()) "Sin eventos registrados aun." else auditLog.joinToString("
-")
+            if (auditLog.isEmpty()) "Sin eventos registrados aun." else auditLog.joinToString(separator = "\n")
         }
     }
 
