@@ -64,13 +64,7 @@ class FaceControlService : AccessibilityService(), LifecycleOwner {
         isRunning = true
         lifecycleRegistry.currentState = Lifecycle.State.STARTED
         lifecycleRegistry.currentState = Lifecycle.State.RESUMED
-        val currentInfo = serviceInfo
-        if (currentInfo != null) {
-            currentInfo.eventTypes = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED or AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
-            currentInfo.feedbackType = android.accessibilityservice.AccessibilityServiceInfo.FEEDBACK_GENERIC
-            currentInfo.notificationTimeout = 100L
-            serviceInfo = currentInfo
-        }
+        // Mantener serviceInfo intacto desde XML para preservar CAPABILITY_CAN_PERFORM_GESTURES
         val currentPkg = rootInActiveWindow?.packageName?.toString()
         if (currentPkg != null && isTargetOrTikTok(currentPkg)) {
             activateForTargetApp()
@@ -81,12 +75,24 @@ class FaceControlService : AccessibilityService(), LifecycleOwner {
         overlayManager.showGestureTrail(x1, y1, x2, y2)
     }
 
+    fun getCursorX(): Float = overlayManager.cursorX
+    fun getCursorY(): Float = overlayManager.cursorY
+
+    fun refreshCursorVisibility() {
+        if (isInTargetApp && GesturePrefs.isControlEnabled(this) && !overlayManager.isPausedByUser && GesturePrefs.isCursorMode(this)) {
+            overlayManager.showCursor()
+        } else {
+            overlayManager.hideCursor()
+        }
+    }
+
     fun activateForTargetApp() {
         isInTargetApp = true
         wasInTargetApp = true
         GesturePrefs.setControlEnabled(this, true)
         overlayManager.isPausedByUser = false
         overlayManager.show()
+        if (GesturePrefs.isCursorMode(this)) overlayManager.showCursor()
         overlayManager.updateDirection("●", false)
         startFrontCameraAnalysis()
     }
@@ -225,14 +231,21 @@ class FaceControlService : AccessibilityService(), LifecycleOwner {
 
     private fun evaluateFace(face: Face) {
         if (!GesturePrefs.isControlEnabled(this) || overlayManager.isPausedByUser) return
-        val now = System.currentTimeMillis()
-        if (now - lastTriggerTime < GesturePrefs.getCooldownMs(this)) return
 
         val threshold = GesturePrefs.getAngleThreshold(this)
         val pitch = face.headEulerAngleX
         val yaw = face.headEulerAngleY
         val roll = face.headEulerAngleZ
+        if (GesturePrefs.isCursorMode(this)) {
+            overlayManager.showCursor()
+            overlayManager.updateCursorFromHead(yaw, pitch)
+        } else {
+            overlayManager.hideCursor()
+        }
         lastFaceAngles = "Pitch=${pitch.toInt()}° Yaw=${yaw.toInt()}° Roll=${roll.toInt()}° (Umbral=${threshold.toInt()}°)"
+
+        val now = System.currentTimeMillis()
+        if (now - lastTriggerTime < GesturePrefs.getCooldownMs(this)) return
         val leftOpen = face.leftEyeOpenProbability ?: 0.5f
         val rightOpen = face.rightEyeOpenProbability ?: 0.5f
         val smileProb = face.smilingProbability ?: 0f

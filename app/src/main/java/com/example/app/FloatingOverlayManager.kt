@@ -32,6 +32,12 @@ class FloatingOverlayManager(private val context: Context) {
     private var params: WindowManager.LayoutParams? = null
     private var promptDialog: AlertDialog? = null
     private var trailView: GestureTrailView? = null
+    private var cursorView: CursorView? = null
+    private var cursorParams: WindowManager.LayoutParams? = null
+    var cursorX = 400f
+        private set
+    var cursorY = 670f
+        private set
     private val handler = Handler(Looper.getMainLooper())
     var isPausedByUser = false
 
@@ -113,6 +119,76 @@ class FloatingOverlayManager(private val context: Context) {
             try { windowManager.removeView(it) } catch (_: Exception) {}
         }
         trailView = null
+        hideCursor()
+    }
+
+    fun showCursor() {
+        handler.post {
+            if (cursorView != null) return@post
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(context)) return@post
+            val dm = context.resources.displayMetrics
+            cursorX = dm.widthPixels / 2f
+            cursorY = dm.heightPixels / 2f
+            val sizePx = (38 * dm.density).toInt()
+            val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+            } else {
+                @Suppress("DEPRECATION")
+                WindowManager.LayoutParams.TYPE_PHONE
+            }
+            val lp = WindowManager.LayoutParams(
+                sizePx, sizePx, type,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                PixelFormat.TRANSLUCENT
+            ).apply {
+                gravity = Gravity.TOP or Gravity.START
+                x = (cursorX - sizePx / 2f).toInt()
+                y = (cursorY - sizePx / 2f).toInt()
+            }
+            val cv = CursorView(context)
+            cursorParams = lp
+            cursorView = cv
+            try {
+                windowManager.addView(cv, lp)
+            } catch (_: Exception) {
+                cursorView = null
+            }
+        }
+    }
+
+    fun hideCursor() {
+        handler.post {
+            cursorView?.let {
+                try { windowManager.removeView(it) } catch (_: Exception) {}
+            }
+            cursorView = null
+            cursorParams = null
+        }
+    }
+
+    fun updateCursorFromHead(yaw: Float, pitch: Float) {
+        handler.post {
+            val cv = cursorView ?: return@post
+            val lp = cursorParams ?: return@post
+            val dm = context.resources.displayMetrics
+            val w = dm.widthPixels.toFloat().coerceAtLeast(1f)
+            val h = dm.heightPixels.toFloat().coerceAtLeast(1f)
+            val normX = ((-yaw).coerceIn(-25f, 25f) + 25f) / 50f
+            val normY = ((-pitch).coerceIn(-22f, 22f) + 22f) / 44f
+            val targetX = normX * w
+            val targetY = normY * h
+            cursorX += (targetX - cursorX) * 0.35f
+            cursorY += (targetY - cursorY) * 0.35f
+            val half = cv.width / 2f
+            lp.x = (cursorX - half).toInt()
+            lp.y = (cursorY - half).toInt()
+            try {
+                windowManager.updateViewLayout(cv, lp)
+            } catch (_: Exception) {}
+        }
     }
 
     fun showGestureTrail(x1: Float, y1: Float, x2: Float, y2: Float) {
@@ -398,6 +474,32 @@ class FloatingOverlayManager(private val context: Context) {
                 close()
             }
             canvas.drawPath(path, arrowPaint)
+        }
+    }
+
+    private class CursorView(context: Context) : View(context) {
+        private val outerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 5f
+            color = Color.parseColor("#00E5FF")
+        }
+        private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            color = Color.argb(110, 16, 185, 129)
+        }
+        private val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            color = Color.WHITE
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val cx = width / 2f
+            val cy = height / 2f
+            val r = (width / 2f) - 4f
+            canvas.drawCircle(cx, cy, r, fillPaint)
+            canvas.drawCircle(cx, cy, r, outerPaint)
+            canvas.drawCircle(cx, cy, 5f, dotPaint)
         }
     }
 }

@@ -53,6 +53,13 @@ object FaceActionExecutor {
             GesturePrefs.FaceAction.EDGE_TOP_DOWN -> dispatchSwipe(service, cx, h * 0.04f, cx, h * 0.65f, 240L)
             GesturePrefs.FaceAction.EDGE_LEFT_RIGHT -> dispatchSwipe(service, w * 0.03f, cy, w * 0.70f, cy, 220L)
             GesturePrefs.FaceAction.EDGE_RIGHT_LEFT -> dispatchSwipe(service, w * 0.97f, cy, w * 0.30f, cy, 220L)
+            GesturePrefs.FaceAction.CLICK_AT_CURSOR -> {
+                val svc = service as? FaceControlService
+                val tx = svc?.getCursorX() ?: cx
+                val ty = svc?.getCursorY() ?: cy
+                svc?.showGestureTrail(tx, ty, tx + 2f, ty + 2f)
+                dispatchTap(service, tx, ty)
+            }
         }
     }
 

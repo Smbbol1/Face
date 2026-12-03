@@ -151,6 +151,21 @@ class MainActivity : AppCompatActivity() {
         }
         (btnAcc.parent as? LinearLayout)?.addView(btnTestSwipe)
 
+        val btnCursorMode = MaterialButton(this).apply {
+            text = if (GesturePrefs.isCursorMode(this@MainActivity)) "CURSOR MÓVIL CON CABEZA: ACTIVADO" else "CURSOR MÓVIL CON CABEZA: DESACTIVADO"
+            textSize = 13f
+            cornerRadius = (12 * resources.displayMetrics.density).toInt()
+            setBackgroundColor(Color.parseColor("#263348"))
+            setTextColor(Color.parseColor("#00E5FF"))
+            setOnClickListener {
+                val next = !GesturePrefs.isCursorMode(this@MainActivity)
+                GesturePrefs.setCursorMode(this@MainActivity, next)
+                text = if (next) "CURSOR MÓVIL CON CABEZA: ACTIVADO" else "CURSOR MÓVIL CON CABEZA: DESACTIVADO"
+                FaceControlService.instance?.refreshCursorVisibility()
+            }
+        }
+        (btnAcc.parent as? LinearLayout)?.addView(btnCursorMode)
+
         setupSliders()
         setupAppSelector()
         buildGestureRows()
