@@ -39,6 +39,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnLaunchWithBubble: MaterialButton
     private lateinit var btnSelectApp: MaterialButton
     private lateinit var tvLiveAudit: TextView
+    private var tvPilotFaceIcon: TextView? = null
+    private var tvPilotMetrics: TextView? = null
+    private var isPilotRunning = false
     private val auditHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private val auditTicker = object : Runnable {
         override fun run() {
@@ -229,11 +232,25 @@ class MainActivity : AppCompatActivity() {
                 updateLiveAuditBox()
             }
         }
+        FaceControlService.onLiveTelemetryListener = { mouthOpen, pitchDeg, speedDegSec, reactionMs, liveLabel ->
+            runOnUiThread {
+                tvPilotFaceIcon?.text = if (mouthOpen) "😮" else "😐"
+                tvPilotFaceIcon?.setBackgroundColor(
+                    if (mouthOpen) Color.parseColor("#10B981") else Color.parseColor("#1E293B")
+                )
+                tvPilotMetrics?.text = "Estado: $liveLabel\nReacción boca: ${reactionMs} ms | Ángulo: ${pitchDeg.toInt()}° | Velocidad: ${speedDegSec.toInt()}°/s"
+            }
+        }
     }
 
     override fun onPause() {
         auditHandler.removeCallbacks(auditTicker)
         FaceControlService.onGestureListener = null
+        FaceControlService.onLiveTelemetryListener = null
+        if (isPilotRunning) {
+            isPilotRunning = false
+            FaceControlService.instance?.setPilotTestMode(false)
+        }
         super.onPause()
     }
 
@@ -323,6 +340,134 @@ class MainActivity : AppCompatActivity() {
             tvCooldown.text = "Pausa entre gestos: ${String.format("%.1f", value / 1000f)} s"
             GesturePrefs.setCooldownMs(this, value.toLong())
         }
+        buildAdvancedCalibrationAndPilot(sliderCooldown.parent as? LinearLayout)
+    }
+
+    private fun buildAdvancedCalibrationAndPilot(parent: LinearLayout?) {
+        parent ?: return
+        val dp = resources.displayMetrics.density
+
+        val pilotHeader = TextView(this).apply {
+            text = "Prueba Piloto en Tiempo Real (Sin clics)"
+            setTextColor(Color.parseColor("#00E5FF"))
+            textSize = 15f
+            setPadding(0, (18 * dp).toInt(), 0, (8 * dp).toInt())
+        }
+        parent.addView(pilotHeader)
+
+        val pilotRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setBackgroundColor(Color.parseColor("#0B1120"))
+            setPadding((14 * dp).toInt(), (14 * dp).toInt(), (14 * dp).toInt(), (14 * dp).toInt())
+        }
+
+        val iconView = TextView(this).apply {
+            text = "😐"
+            textSize = 36f
+            gravity = android.view.Gravity.CENTER
+            setBackgroundColor(Color.parseColor("#1E293B"))
+            setPadding((14 * dp).toInt(), (8 * dp).toInt(), (14 * dp).toInt(), (8 * dp).toInt())
+        }
+        tvPilotFaceIcon = iconView
+
+        val metricsView = TextView(this).apply {
+            text = "Estado: En espera\nAbre la boca para medir reacción en ms"
+            setTextColor(Color.parseColor("#F8FAFC"))
+            textSize = 12.5f
+            setPadding((14 * dp).toInt(), 0, 0, 0)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        tvPilotMetrics = metricsView
+
+        pilotRow.addView(iconView)
+        pilotRow.addView(metricsView)
+        parent.addView(pilotRow)
+
+        val btnPilot = MaterialButton(this).apply {
+            text = "INICIAR PRUEBA PILOTO EN VIVO"
+            textSize = 13f
+            cornerRadius = (12 * dp).toInt()
+            setBackgroundColor(Color.parseColor("#10B981"))
+            setTextColor(Color.parseColor("#0F172A"))
+            val lp = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = (8 * dp).toInt() }
+            layoutParams = lp
+            setOnClickListener {
+                val svc = FaceControlService.instance
+                if (svc == null) {
+                    Toast.makeText(this@MainActivity, "Activa primero Accesibilidad", Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
+                isPilotRunning = !isPilotRunning
+                svc.setPilotTestMode(isPilotRunning)
+                text = if (isPilotRunning) "DETENER PRUEBA PILOTO EN VIVO" else "INICIAR PRUEBA PILOTO EN VIVO"
+                setBackgroundColor(if (isPilotRunning) Color.parseColor("#EF4444") else Color.parseColor("#10B981"))
+                setTextColor(if (isPilotRunning) Color.WHITE else Color.parseColor("#0F172A"))
+            }
+        }
+        parent.addView(btnPilot)
+
+        val curFast = GesturePrefs.getFastSpeedThreshold(this).coerceIn(25f, 110f)
+        val tvFast = TextView(this).apply {
+            text = "Umbral movimiento rápido: ${curFast.toInt()} °/s"
+            setTextColor(Color.parseColor("#F8FAFC"))
+            setPadding(0, (14 * dp).toInt(), 0, 0)
+        }
+        val slFast = Slider(this).apply {
+            valueFrom = 25f; valueTo = 110f; stepSize = 5f; value = curFast
+            addOnChangeListener { _, v, _ ->
+                tvFast.text = "Umbral movimiento rápido: ${v.toInt()} °/s"
+                GesturePrefs.setFastSpeedThreshold(this@MainActivity, v)
+            }
+        }
+        parent.addView(tvFast); parent.addView(slFast)
+
+        val curMouth = GesturePrefs.getMouthSensitivity(this).coerceIn(0.03f, 0.14f)
+        val tvMouth = TextView(this).apply {
+            text = "Sensibilidad apertura boca: ${String.format("%.3f", curMouth)}"
+            setTextColor(Color.parseColor("#F8FAFC"))
+            setPadding(0, (8 * dp).toInt(), 0, 0)
+        }
+        val slMouth = Slider(this).apply {
+            valueFrom = 0.03f; valueTo = 0.14f; stepSize = 0.005f; value = curMouth
+            addOnChangeListener { _, v, _ ->
+                tvMouth.text = "Sensibilidad apertura boca: ${String.format("%.3f", v)}"
+                GesturePrefs.setMouthSensitivity(this@MainActivity, v)
+            }
+        }
+        parent.addView(tvMouth); parent.addView(slMouth)
+
+        val curBlink = GesturePrefs.getBlinkHoldMs(this).toFloat().coerceIn(120f, 700f)
+        val tvBlink = TextView(this).apply {
+            text = "Tiempo parpadeo sostenido: ${curBlink.toInt()} ms"
+            setTextColor(Color.parseColor("#F8FAFC"))
+            setPadding(0, (8 * dp).toInt(), 0, 0)
+        }
+        val slBlink = Slider(this).apply {
+            valueFrom = 120f; valueTo = 700f; stepSize = 20f; value = curBlink
+            addOnChangeListener { _, v, _ ->
+                tvBlink.text = "Tiempo parpadeo sostenido: ${v.toInt()} ms"
+                GesturePrefs.setBlinkHoldMs(this@MainActivity, v.toLong())
+            }
+        }
+        parent.addView(tvBlink); parent.addView(slBlink)
+
+        val curDouble = GesturePrefs.getDoubleGestureWindowMs(this).toFloat().coerceIn(500f, 1600f)
+        val tvDouble = TextView(this).apply {
+            text = "Ventana doble gesto lengua (2x): ${curDouble.toInt()} ms"
+            setTextColor(Color.parseColor("#F8FAFC"))
+            setPadding(0, (8 * dp).toInt(), 0, 0)
+        }
+        val slDouble = Slider(this).apply {
+            valueFrom = 500f; valueTo = 1600f; stepSize = 50f; value = curDouble
+            addOnChangeListener { _, v, _ ->
+                tvDouble.text = "Ventana doble gesto lengua (2x): ${v.toInt()} ms"
+                GesturePrefs.setDoubleGestureWindowMs(this@MainActivity, v.toLong())
+            }
+        }
+        parent.addView(tvDouble); parent.addView(slDouble)
     }
 
     private fun setupAppSelector() {

@@ -10,8 +10,12 @@ object GesturePrefs {
         val label: String,
         val defaultAction: FaceAction
     ) {
-        HEAD_UP("gesture_head_up", "Cabeza: Arriba", FaceAction.THREE_QUARTER_UP),
-        HEAD_DOWN("gesture_head_down", "Cabeza: Abajo", FaceAction.THREE_QUARTER_DOWN),
+        HEAD_UP("gesture_head_up", "Cabeza: Arriba (Normal)", FaceAction.THREE_QUARTER_UP),
+        HEAD_UP_SLOW("gesture_head_up_slow", "Cabeza: Arriba Lento", FaceAction.NONE),
+        HEAD_UP_FAST("gesture_head_up_fast", "Cabeza: Arriba Rápido", FaceAction.NONE),
+        HEAD_DOWN("gesture_head_down", "Cabeza: Abajo (Normal)", FaceAction.THREE_QUARTER_DOWN),
+        HEAD_DOWN_SLOW("gesture_head_down_slow", "Cabeza: Abajo Lento", FaceAction.NONE),
+        HEAD_DOWN_FAST("gesture_head_down_fast", "Cabeza: Abajo Rápido", FaceAction.NONE),
         HEAD_LEFT("gesture_head_left", "Cabeza: Izquierda", FaceAction.THREE_QUARTER_LEFT),
         HEAD_RIGHT("gesture_head_right", "Cabeza: Derecha", FaceAction.THREE_QUARTER_RIGHT),
         HEAD_UP_LEFT("gesture_head_up_left", "Cabeza: Diagonal Arriba-Izquierda", FaceAction.NONE),
@@ -20,16 +24,17 @@ object GesturePrefs {
         HEAD_DOWN_RIGHT("gesture_head_down_right", "Cabeza: Diagonal Abajo-Derecha", FaceAction.NONE),
         TILT_LEFT("gesture_tilt_left", "Cabeza: Inclinar Izquierda", FaceAction.SHORT_LEFT),
         TILT_RIGHT("gesture_tilt_right", "Cabeza: Inclinar Derecha", FaceAction.SHORT_RIGHT),
-        BLINK_BOTH("gesture_blink_both", "Ojos: Parpadeo (Ambos)", FaceAction.CLICK_AT_CURSOR),
+        BLINK_BOTH("gesture_blink_both", "Ojos: Parpadeo Sostenido (Ambos)", FaceAction.NONE),
         WINK_LEFT("gesture_wink_left", "Ojos: Guiño Ojo Izquierdo", FaceAction.NONE),
         WINK_RIGHT("gesture_wink_right", "Ojos: Guiño Ojo Derecho", FaceAction.NONE),
         EYES_WIDE("gesture_eyes_wide", "Ojos: Bien Abiertos", FaceAction.NONE),
         SMILE("gesture_smile", "Boca: Sonrisa Suave", FaceAction.NONE),
         BIG_SMILE("gesture_big_smile", "Boca: Sonrisa Amplia", FaceAction.NONE),
-        MOUTH_OPEN("gesture_mouth_open", "Boca: Abrir Boca", FaceAction.SWIPE_UP_AT_CURSOR),
+        MOUTH_OPEN("gesture_mouth_open", "Boca: Abrir Boca", FaceAction.NONE),
         MOUTH_WIDE_OPEN("gesture_mouth_wide_open", "Boca: Abrir Boca Grande", FaceAction.NONE),
         LIPS_PRESSED("gesture_lips_pressed", "Boca: Comprimir / Fruncir Labios", FaceAction.NONE),
-        TONGUE_OUT("gesture_tongue_out", "Lengua: Sacar Lengua / Estirar Mentón", FaceAction.NONE)
+        TONGUE_OUT("gesture_tongue_out", "Lengua: Sacar Lengua (1 Vez)", FaceAction.NONE),
+        TONGUE_DOUBLE("gesture_tongue_double", "Lengua: Sacar Lengua (2 Veces Seguidas)", FaceAction.NONE)
     }
 
     enum class FaceAction(val id: String, val label: String) {
@@ -130,6 +135,46 @@ object GesturePrefs {
     fun setCursorMode(ctx: Context, enabled: Boolean) {
         ctx.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE).edit()
             .putBoolean("cursor_mode", enabled)
+            .apply()
+    }
+
+    fun getFastSpeedThreshold(ctx: Context): Float =
+        ctx.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            .getFloat("fast_speed_deg_sec", 48f)
+
+    fun setFastSpeedThreshold(ctx: Context, degPerSec: Float) {
+        ctx.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE).edit()
+            .putFloat("fast_speed_deg_sec", degPerSec)
+            .apply()
+    }
+
+    fun getBlinkHoldMs(ctx: Context): Long =
+        ctx.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            .getLong("blink_hold_ms", 260L)
+
+    fun setBlinkHoldMs(ctx: Context, ms: Long) {
+        ctx.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE).edit()
+            .putLong("blink_hold_ms", ms)
+            .apply()
+    }
+
+    fun getMouthSensitivity(ctx: Context): Float =
+        ctx.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            .getFloat("mouth_sensitivity", 0.065f)
+
+    fun setMouthSensitivity(ctx: Context, ratio: Float) {
+        ctx.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE).edit()
+            .putFloat("mouth_sensitivity", ratio)
+            .apply()
+    }
+
+    fun getDoubleGestureWindowMs(ctx: Context): Long =
+        ctx.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            .getLong("double_gesture_ms", 950L)
+
+    fun setDoubleGestureWindowMs(ctx: Context, ms: Long) {
+        ctx.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE).edit()
+            .putLong("double_gesture_ms", ms)
             .apply()
     }
 }

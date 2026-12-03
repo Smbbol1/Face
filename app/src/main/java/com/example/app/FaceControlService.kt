@@ -41,6 +41,13 @@ class FaceControlService : AccessibilityService(), LifecycleOwner {
     private var lastProcessedFrameMs = 0L
     private var lastActivityMs = 0L
     private var screenOffReceiver: android.content.BroadcastReceiver? = null
+    private var prevPitch = 0f
+    private var prevPitchTimeMs = 0L
+    private var blinkStartMs = 0L
+    private var tongueWasActive = false
+    private var lastTongueEndMs = 0L
+    private var pendingSingleTongueRunnable: Runnable? = null
+    private var mouthOpenStartMs = 0L
 
     companion object {
         var instance: FaceControlService? = null
@@ -51,6 +58,12 @@ class FaceControlService : AccessibilityService(), LifecycleOwner {
         var lastFaceMetrics = "Ojos=- | Boca=- | Sonrisa=-"
         var lastActivePkg = "Ninguno"
         var analysisFps = 0
+        var pilotTestActive = false
+        var liveMouthOpen = false
+        var livePitchDeg = 0f
+        var livePitchSpeed = 0f
+        var liveReactionMs = 0L
+        var onLiveTelemetryListener: ((Boolean, Float, Float, Long, String) -> Unit)? = null
         private var frameCounter = 0
         private var lastFpsTimestamp = 0L
         private val auditLog = ArrayDeque<String>()
@@ -206,13 +219,22 @@ class FaceControlService : AccessibilityService(), LifecycleOwner {
         }
     }
 
+    fun setPilotTestMode(active: Boolean) {
+        pilotTestActive = active
+        if (active) {
+            startFrontCameraAnalysis()
+        } else if (!isInTargetApp) {
+            stopCameraAnalysis()
+        }
+    }
+
     private fun startFrontCameraAnalysis() {
-        if (isCameraRunning || !isInTargetApp || !GesturePrefs.isControlEnabled(this)) return
+        if (isCameraRunning || (!isInTargetApp && !pilotTestActive) || !GesturePrefs.isControlEnabled(this)) return
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) return
         isCameraRunning = true
         val providerFuture = ProcessCameraProvider.getInstance(this)
         providerFuture.addListener({
-            if (!isCameraRunning || !isInTargetApp || !GesturePrefs.isControlEnabled(this)) {
+            if (!isCameraRunning || (!isInTargetApp && !pilotTestActive) || !GesturePrefs.isControlEnabled(this)) {
                 isCameraRunning = false
                 return@addListener
             }
@@ -309,20 +331,32 @@ class FaceControlService : AccessibilityService(), LifecycleOwner {
     private fun evaluateFace(face: Face) {
         if (!GesturePrefs.isControlEnabled(this) || overlayManager.isPausedByUser) return
 
+        val now = System.currentTimeMillis()
         val threshold = GesturePrefs.getAngleThreshold(this)
+        val fastSpeedThresh = GesturePrefs.getFastSpeedThreshold(this)
+        val mouthThresh = GesturePrefs.getMouthSensitivity(this)
+        val blinkHoldRequired = GesturePrefs.getBlinkHoldMs(this)
+        val doubleWindowMs = GesturePrefs.getDoubleGestureWindowMs(this)
+
         val pitch = face.headEulerAngleX
         val yaw = face.headEulerAngleY
         val roll = face.headEulerAngleZ
-        if (GesturePrefs.isCursorMode(this)) {
+
+        val dtSec = if (prevPitchTimeMs > 0L) ((now - prevPitchTimeMs).coerceAtLeast(15L) / 1000f) else 0.1f
+        val pitchSpeed = kotlin.math.abs(pitch - prevPitch) / dtSec
+        prevPitch = pitch
+        prevPitchTimeMs = now
+        livePitchDeg = pitch
+        livePitchSpeed = pitchSpeed
+
+        if (!pilotTestActive && GesturePrefs.isCursorMode(this)) {
             overlayManager.showCursor()
             overlayManager.updateCursorFromHead(yaw, pitch)
         } else {
             overlayManager.hideCursor()
         }
-        lastFaceAngles = "Pitch=${pitch.toInt()}° Yaw=${yaw.toInt()}° Roll=${roll.toInt()}° (Umbral=${threshold.toInt()}°)"
+        lastFaceAngles = "Pitch=${pitch.toInt()}° (${pitchSpeed.toInt()}°/s) Yaw=${yaw.toInt()}° Roll=${roll.toInt()}°"
 
-        val now = System.currentTimeMillis()
-        if (now - lastTriggerTime < GesturePrefs.getCooldownMs(this)) return
         val leftOpen = face.leftEyeOpenProbability ?: 0.5f
         val rightOpen = face.rightEyeOpenProbability ?: 0.5f
         val smileProb = face.smilingProbability ?: 0f
@@ -345,67 +379,125 @@ class FaceControlService : AccessibilityService(), LifecycleOwner {
             ((botOuterY - topOuterY) / faceH).coerceAtLeast(0f)
         } else 0.08f
 
+        val mouthIsOpenNow = mouthGapRatio > mouthThresh
+        if (mouthIsOpenNow && !liveMouthOpen) {
+            mouthOpenStartMs = now
+        } else if (mouthIsOpenNow && mouthOpenStartMs > 0L) {
+            liveReactionMs = (now - mouthOpenStartMs).coerceAtLeast(18L)
+        }
+        liveMouthOpen = mouthIsOpenNow
+
+        val bothClosedNow = leftOpen < 0.20f && rightOpen < 0.20f
+        if (bothClosedNow) {
+            if (blinkStartMs == 0L) blinkStartMs = now
+        } else {
+            blinkStartMs = 0L
+        }
+        val sustainedBlink = bothClosedNow && blinkStartMs > 0L && (now - blinkStartMs) >= blinkHoldRequired
+        val tongueRawNow = mouthGapRatio in (mouthThresh * 0.65f)..(mouthThresh * 1.45f) &&
+            lipThicknessRatio > 0.115f && smileProb < 0.45f
+
+        if (tongueRawNow && !tongueWasActive) {
+            tongueWasActive = true
+            val hasDoubleAction = GesturePrefs.getAction(this, GesturePrefs.FaceGesture.TONGUE_DOUBLE) != GesturePrefs.FaceAction.NONE
+            if (hasDoubleAction && (now - lastTongueEndMs) in 120L..doubleWindowMs) {
+                pendingSingleTongueRunnable?.let { uiHandler.removeCallbacks(it) }
+                pendingSingleTongueRunnable = null
+                lastTongueEndMs = 0L
+                triggerDetectedGesture(GesturePrefs.FaceGesture.TONGUE_DOUBLE, now)
+                return
+            } else if (hasDoubleAction) {
+                lastTongueEndMs = now
+                val r = Runnable {
+                    pendingSingleTongueRunnable = null
+                    triggerDetectedGesture(GesturePrefs.FaceGesture.TONGUE_OUT, System.currentTimeMillis())
+                }
+                pendingSingleTongueRunnable = r
+                uiHandler.postDelayed(r, doubleWindowMs)
+            } else {
+                triggerDetectedGesture(GesturePrefs.FaceGesture.TONGUE_OUT, now)
+                return
+            }
+        } else if (!tongueRawNow) {
+            tongueWasActive = false
+        }
+
         val cursorActive = GesturePrefs.isCursorMode(this)
-        lastFaceMetrics = "OjoI=${String.format("%.2f", leftOpen)} OjoD=${String.format("%.2f", rightOpen)} | Boca=${String.format("%.3f", mouthGapRatio)} | Sonrisa=${String.format("%.2f", smileProb)}"
-        val diagThresh = threshold * 0.82f
+        lastFaceMetrics = "OjoI=${String.format("%.2f", leftOpen)} OjoD=${String.format("%.2f", rightOpen)} | Boca=${String.format("%.3f", mouthGapRatio)} | Vel=${pitchSpeed.toInt()}°/s"
+
+        val diagThresh = threshold * 0.85f
+        val hasUpFast = GesturePrefs.getAction(this, GesturePrefs.FaceGesture.HEAD_UP_FAST) != GesturePrefs.FaceAction.NONE
+        val hasUpSlow = GesturePrefs.getAction(this, GesturePrefs.FaceGesture.HEAD_UP_SLOW) != GesturePrefs.FaceAction.NONE
+        val hasDownFast = GesturePrefs.getAction(this, GesturePrefs.FaceGesture.HEAD_DOWN_FAST) != GesturePrefs.FaceAction.NONE
+        val hasDownSlow = GesturePrefs.getAction(this, GesturePrefs.FaceGesture.HEAD_DOWN_SLOW) != GesturePrefs.FaceAction.NONE
+
         val detected: GesturePrefs.FaceGesture? = when {
             !cursorActive && pitch > diagThresh && yaw > diagThresh -> GesturePrefs.FaceGesture.HEAD_UP_LEFT
             !cursorActive && pitch > diagThresh && yaw < -diagThresh -> GesturePrefs.FaceGesture.HEAD_UP_RIGHT
             !cursorActive && pitch < -diagThresh && yaw > diagThresh -> GesturePrefs.FaceGesture.HEAD_DOWN_LEFT
             !cursorActive && pitch < -diagThresh && yaw < -diagThresh -> GesturePrefs.FaceGesture.HEAD_DOWN_RIGHT
+            !cursorActive && pitch > threshold && hasUpFast && pitchSpeed >= fastSpeedThresh -> GesturePrefs.FaceGesture.HEAD_UP_FAST
+            !cursorActive && pitch > threshold && hasUpSlow && pitchSpeed < fastSpeedThresh -> GesturePrefs.FaceGesture.HEAD_UP_SLOW
             !cursorActive && pitch > threshold -> GesturePrefs.FaceGesture.HEAD_UP
+            !cursorActive && pitch < -threshold && hasDownFast && pitchSpeed >= fastSpeedThresh -> GesturePrefs.FaceGesture.HEAD_DOWN_FAST
+            !cursorActive && pitch < -threshold && hasDownSlow && pitchSpeed < fastSpeedThresh -> GesturePrefs.FaceGesture.HEAD_DOWN_SLOW
             !cursorActive && pitch < -threshold -> GesturePrefs.FaceGesture.HEAD_DOWN
             !cursorActive && yaw > threshold + 4f -> GesturePrefs.FaceGesture.HEAD_LEFT
             !cursorActive && yaw < -(threshold + 4f) -> GesturePrefs.FaceGesture.HEAD_RIGHT
-            roll > threshold + 2f -> GesturePrefs.FaceGesture.TILT_LEFT
-            roll < -(threshold + 2f) -> GesturePrefs.FaceGesture.TILT_RIGHT
-            leftOpen < 0.22f && rightOpen < 0.22f -> GesturePrefs.FaceGesture.BLINK_BOTH
-            leftOpen < 0.22f && rightOpen > 0.65f -> GesturePrefs.FaceGesture.WINK_LEFT
-            rightOpen < 0.22f && leftOpen > 0.65f -> GesturePrefs.FaceGesture.WINK_RIGHT
-            leftOpen > 0.96f && rightOpen > 0.96f -> GesturePrefs.FaceGesture.EYES_WIDE
-            mouthGapRatio > 0.13f -> GesturePrefs.FaceGesture.MOUTH_WIDE_OPEN
-            mouthGapRatio > 0.07f -> GesturePrefs.FaceGesture.MOUTH_OPEN
-            mouthGapRatio < 0.012f && lipThicknessRatio < 0.042f -> GesturePrefs.FaceGesture.LIPS_PRESSED
-            mouthGapRatio in 0.045f..0.07f && lipThicknessRatio > 0.11f -> GesturePrefs.FaceGesture.TONGUE_OUT
-            smileProb > 0.88f -> GesturePrefs.FaceGesture.BIG_SMILE
-            smileProb > 0.62f -> GesturePrefs.FaceGesture.SMILE
+            roll > threshold + 3f -> GesturePrefs.FaceGesture.TILT_LEFT
+            roll < -(threshold + 3f) -> GesturePrefs.FaceGesture.TILT_RIGHT
+            sustainedBlink -> GesturePrefs.FaceGesture.BLINK_BOTH
+            leftOpen < 0.20f && rightOpen > 0.70f -> GesturePrefs.FaceGesture.WINK_LEFT
+            rightOpen < 0.20f && leftOpen > 0.70f -> GesturePrefs.FaceGesture.WINK_RIGHT
+            leftOpen > 0.97f && rightOpen > 0.97f -> GesturePrefs.FaceGesture.EYES_WIDE
+            mouthGapRatio > (mouthThresh * 1.85f) -> GesturePrefs.FaceGesture.MOUTH_WIDE_OPEN
+            mouthGapRatio > mouthThresh -> GesturePrefs.FaceGesture.MOUTH_OPEN
+            mouthGapRatio < 0.010f && lipThicknessRatio < 0.040f -> GesturePrefs.FaceGesture.LIPS_PRESSED
+            smileProb > 0.90f -> GesturePrefs.FaceGesture.BIG_SMILE
+            smileProb > 0.68f -> GesturePrefs.FaceGesture.SMILE
             else -> null
         }
 
-        if (detected != null) {
-            lastActivityMs = now
-            val action = GesturePrefs.getAction(this, detected)
-            if (action != GesturePrefs.FaceAction.NONE) {
-                lastTriggerTime = now
-                lastDetectedLabel = "${detected.label} -> ${action.label}"
-                onGestureListener?.invoke(lastDetectedLabel)
-                val arrow = when (detected) {
-                    GesturePrefs.FaceGesture.HEAD_UP -> "▲"
-                    GesturePrefs.FaceGesture.HEAD_DOWN -> "▼"
-                    GesturePrefs.FaceGesture.HEAD_LEFT -> "◀"
-                    GesturePrefs.FaceGesture.HEAD_RIGHT -> "▶"
-                    GesturePrefs.FaceGesture.HEAD_UP_LEFT -> "↖"
-                    GesturePrefs.FaceGesture.HEAD_UP_RIGHT -> "↗"
-                    GesturePrefs.FaceGesture.HEAD_DOWN_LEFT -> "↙"
-                    GesturePrefs.FaceGesture.HEAD_DOWN_RIGHT -> "↘"
-                    GesturePrefs.FaceGesture.TILT_LEFT -> "↶"
-                    GesturePrefs.FaceGesture.TILT_RIGHT -> "↷"
-                    GesturePrefs.FaceGesture.BLINK_BOTH -> "◉"
-                    GesturePrefs.FaceGesture.WINK_LEFT -> "◐"
-                    GesturePrefs.FaceGesture.WINK_RIGHT -> "◑"
-                    GesturePrefs.FaceGesture.EYES_WIDE -> "◎"
-                    GesturePrefs.FaceGesture.SMILE -> "☺"
-                    GesturePrefs.FaceGesture.BIG_SMILE -> "★"
-                    GesturePrefs.FaceGesture.MOUTH_OPEN -> "○"
-                    GesturePrefs.FaceGesture.MOUTH_WIDE_OPEN -> "◯"
-                    GesturePrefs.FaceGesture.LIPS_PRESSED -> "―"
-                    GesturePrefs.FaceGesture.TONGUE_OUT -> "👅"
-                }
-                overlayManager.updateDirection(arrow, true)
-                uiHandler.postDelayed({ overlayManager.updateDirection("●", false) }, 650L)
-                FaceActionExecutor.execute(this, action)
-            }
+        val liveLabel = detected?.label ?: if (mouthIsOpenNow) "Boca Abierta (Detectada)" else "Neutro"
+        onLiveTelemetryListener?.invoke(mouthIsOpenNow, pitch, pitchSpeed, liveReactionMs, liveLabel)
+
+        if (detected != null) triggerDetectedGesture(detected, now)
+    }
+
+    private fun triggerDetectedGesture(detected: GesturePrefs.FaceGesture, now: Long) {
+        if (now - lastTriggerTime < GesturePrefs.getCooldownMs(this)) return
+        val action = GesturePrefs.getAction(this, detected)
+        if (!pilotTestActive && action == GesturePrefs.FaceAction.NONE) return
+        lastTriggerTime = now
+        lastActivityMs = now
+        lastDetectedLabel = "${detected.label} -> ${action.label}"
+        onGestureListener?.invoke(lastDetectedLabel)
+        onLiveTelemetryListener?.invoke(liveMouthOpen, livePitchDeg, livePitchSpeed, liveReactionMs, detected.label)
+        val arrow = when (detected) {
+            GesturePrefs.FaceGesture.HEAD_UP, GesturePrefs.FaceGesture.HEAD_UP_SLOW, GesturePrefs.FaceGesture.HEAD_UP_FAST -> "▲"
+            GesturePrefs.FaceGesture.HEAD_DOWN, GesturePrefs.FaceGesture.HEAD_DOWN_SLOW, GesturePrefs.FaceGesture.HEAD_DOWN_FAST -> "▼"
+            GesturePrefs.FaceGesture.HEAD_LEFT -> "◀"
+            GesturePrefs.FaceGesture.HEAD_RIGHT -> "▶"
+            GesturePrefs.FaceGesture.HEAD_UP_LEFT -> "↖"
+            GesturePrefs.FaceGesture.HEAD_UP_RIGHT -> "↗"
+            GesturePrefs.FaceGesture.HEAD_DOWN_LEFT -> "↙"
+            GesturePrefs.FaceGesture.HEAD_DOWN_RIGHT -> "↘"
+            GesturePrefs.FaceGesture.TILT_LEFT -> "↶"
+            GesturePrefs.FaceGesture.TILT_RIGHT -> "↷"
+            GesturePrefs.FaceGesture.BLINK_BOTH -> "◉"
+            GesturePrefs.FaceGesture.WINK_LEFT -> "◐"
+            GesturePrefs.FaceGesture.WINK_RIGHT -> "◑"
+            GesturePrefs.FaceGesture.EYES_WIDE -> "◎"
+            GesturePrefs.FaceGesture.SMILE -> "☺"
+            GesturePrefs.FaceGesture.BIG_SMILE -> "★"
+            GesturePrefs.FaceGesture.MOUTH_OPEN -> "○"
+            GesturePrefs.FaceGesture.MOUTH_WIDE_OPEN -> "◯"
+            GesturePrefs.FaceGesture.LIPS_PRESSED -> "―"
+            GesturePrefs.FaceGesture.TONGUE_OUT, GesturePrefs.FaceGesture.TONGUE_DOUBLE -> "👅"
         }
+        overlayManager.updateDirection(arrow, true)
+        uiHandler.postDelayed({ overlayManager.updateDirection("●", false) }, 650L)
+        if (!pilotTestActive && action != GesturePrefs.FaceAction.NONE) FaceActionExecutor.execute(this, action)
     }
 
     fun hasRealGestureCapability(): Boolean {
