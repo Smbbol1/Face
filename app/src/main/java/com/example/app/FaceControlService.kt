@@ -212,7 +212,7 @@ class FaceControlService : AccessibilityService(), LifecycleOwner {
             val detector = FaceDetection.getClient(options)
             activeDetector = detector
             val analysis = ImageAnalysis.Builder()
-                .setTargetResolution(android.util.Size(640, 480))
+                .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
                 .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                 .build()
             analysis.setAnalyzer(cameraExecutor) { proxy -> processFrame(proxy, detector) }
@@ -241,13 +241,7 @@ class FaceControlService : AccessibilityService(), LifecycleOwner {
         activeDetector = null
     }
 
-    @androidx.annotation.OptIn(androidx.camera.core.ExperimentalGetImage::class)
     private fun processFrame(proxy: ImageProxy, detector: FaceDetector) {
-        val mediaImage = proxy.image
-        if (mediaImage == null) {
-            proxy.close()
-            return
-        }
         val nowMs = System.currentTimeMillis()
         frameCounter++
         if (nowMs - lastFpsTimestamp >= 1000L) {
@@ -255,9 +249,16 @@ class FaceControlService : AccessibilityService(), LifecycleOwner {
             frameCounter = 0
             lastFpsTimestamp = nowMs
         }
+        val bmp = try {
+            proxy.toBitmap()
+        } catch (e: Exception) {
+            lastCameraStatus = "Error toBitmap: ${e.message}"
+            proxy.close()
+            return
+        }
         val baseRot = proxy.imageInfo.rotationDegrees
         val rotToUse = preferredRotationOverride ?: baseRot
-        val image = InputImage.fromMediaImage(mediaImage, rotToUse)
+        val image = InputImage.fromBitmap(bmp, rotToUse)
         detector.process(image)
             .addOnSuccessListener { faces ->
                 val f = faces.firstOrNull()
@@ -265,7 +266,7 @@ class FaceControlService : AccessibilityService(), LifecycleOwner {
                     val candidates = listOf(0, 90, 180, 270)
                     val nextIdx = (candidates.indexOf(rotToUse) + 1) % candidates.size
                     preferredRotationOverride = candidates[nextIdx]
-                    lastFaceAngles = "SIN ROSTRO (${proxy.width}x${proxy.height} probando rot=${rotToUse}°)"
+                    lastFaceAngles = "SIN ROSTRO RGB (${bmp.width}x${bmp.height} rot=${rotToUse}°)"
                 } else {
                     evaluateFace(f)
                 }
@@ -379,11 +380,14 @@ class FaceControlService : AccessibilityService(), LifecycleOwner {
     }
 
     fun hasRealGestureCapability(): Boolean {
+        val flag = android.accessibilityservice.AccessibilityServiceInfo.CAPABILITY_CAN_PERFORM_GESTURES
+        val selfCaps = serviceInfo?.capabilities ?: 0
+        if ((selfCaps and flag) != 0) return true
         val am = getSystemService(android.content.Context.ACCESSIBILITY_SERVICE) as? android.view.accessibility.AccessibilityManager
         val list = am?.getEnabledAccessibilityServiceList(android.accessibilityservice.AccessibilityServiceInfo.FEEDBACK_ALL_MASK) ?: emptyList()
         val mine = list.firstOrNull { it.resolveInfo?.serviceInfo?.packageName == packageName }
-        val caps = mine?.capabilities ?: (serviceInfo?.capabilities ?: 0)
-        return (caps and android.accessibilityservice.AccessibilityServiceInfo.CAPABILITY_CAN_PERFORM_GESTURES) != 0
+        val caps = mine?.capabilities ?: 0
+        return (caps and flag) != 0
     }
 
     fun buildAuditReport(): String {
@@ -394,6 +398,9 @@ class FaceControlService : AccessibilityService(), LifecycleOwner {
         return buildString {
             appendLine("=== AUDITOR EN VIVO FACEPILOT ===")
             appendLine("Servicio: $isRunning | Gestos OS: $canGestures | CamaraPerm: $camPerm | OverlayPerm: $ovPerm")
+            if (isRunning && !canGestures) {
+                appendLine("ALERTA OS: Android bloqueo gestos táctiles (Ajustes Restringidos). Abre Info App -> menú (⋮) -> Permitir ajustes restringidos -> apaga y enciende Accesibilidad.")
+            }
             appendLine("Control ON: ${GesturePrefs.isControlEnabled(this@FaceControlService)} | ModoCursor: ${GesturePrefs.isCursorMode(this@FaceControlService)} | Pausado: ${overlayManager.isPausedByUser}")
             appendLine("EnAppObjetivo: $isInTargetApp | BurbujaVisible: ${overlayManager.isShowing()} | FPS Camara: $analysisFps")
             appendLine("AppObjetivo: ${GesturePrefs.getTargetAppName(this@FaceControlService)} (${GesturePrefs.getTargetPackage(this@FaceControlService)})")
