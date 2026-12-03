@@ -410,7 +410,6 @@ class MainActivity : AppCompatActivity() {
         parent.addView(btnPilot)
 
         val rawFast = GesturePrefs.getFastSpeedThreshold(this).coerceIn(25f, 110f)
-        val rawFast = GesturePrefs.getFastSpeedThreshold(this).coerceIn(25f, 110f)
         val curFast = (25 + (((rawFast - 25f) / 5f).toInt() * 5)).toFloat().coerceIn(25f, 110f)
         val tvFast = TextView(this).apply {
             text = "Umbral movimiento rápido: ${curFast.toInt()} °/s"
