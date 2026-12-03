@@ -57,7 +57,8 @@ object GesturePrefs {
         EDGE_BOTTOM_UP("edge_bottom_up", "Borde Inferior -> Arriba"),
         EDGE_TOP_DOWN("edge_top_down", "Borde Superior -> Abajo"),
         EDGE_LEFT_RIGHT("edge_left_right", "Borde Izquierdo -> Derecha"),
-        EDGE_RIGHT_LEFT("edge_right_left", "Borde Derecho -> Izquierda");
+        EDGE_RIGHT_LEFT("edge_right_left", "Borde Derecho -> Izquierda"),
+        CLICK_AT_CURSOR("click_at_cursor", "Clic en Posición del Cursor");
 
         companion object {
             fun fromId(id: String?): FaceAction =
@@ -117,6 +118,16 @@ object GesturePrefs {
         ctx.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE).edit()
             .putString("target_pkg", pkg)
             .putString("target_app_name", name)
+            .apply()
+    }
+
+    fun isCursorMode(ctx: Context): Boolean =
+        ctx.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            .getBoolean("cursor_mode", false)
+
+    fun setCursorMode(ctx: Context, enabled: Boolean) {
+        ctx.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE).edit()
+            .putBoolean("cursor_mode", enabled)
             .apply()
     }
 }
