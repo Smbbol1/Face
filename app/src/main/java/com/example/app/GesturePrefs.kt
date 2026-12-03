@@ -20,13 +20,13 @@ object GesturePrefs {
         HEAD_DOWN_RIGHT("gesture_head_down_right", "Cabeza: Diagonal Abajo-Derecha", FaceAction.NONE),
         TILT_LEFT("gesture_tilt_left", "Cabeza: Inclinar Izquierda", FaceAction.SHORT_LEFT),
         TILT_RIGHT("gesture_tilt_right", "Cabeza: Inclinar Derecha", FaceAction.SHORT_RIGHT),
-        BLINK_BOTH("gesture_blink_both", "Ojos: Parpadeo (Ambos)", FaceAction.NONE),
+        BLINK_BOTH("gesture_blink_both", "Ojos: Parpadeo (Ambos)", FaceAction.CLICK_AT_CURSOR),
         WINK_LEFT("gesture_wink_left", "Ojos: Guiño Ojo Izquierdo", FaceAction.NONE),
         WINK_RIGHT("gesture_wink_right", "Ojos: Guiño Ojo Derecho", FaceAction.NONE),
         EYES_WIDE("gesture_eyes_wide", "Ojos: Bien Abiertos", FaceAction.NONE),
         SMILE("gesture_smile", "Boca: Sonrisa Suave", FaceAction.NONE),
         BIG_SMILE("gesture_big_smile", "Boca: Sonrisa Amplia", FaceAction.NONE),
-        MOUTH_OPEN("gesture_mouth_open", "Boca: Abrir Boca", FaceAction.NONE),
+        MOUTH_OPEN("gesture_mouth_open", "Boca: Abrir Boca", FaceAction.SWIPE_UP_AT_CURSOR),
         MOUTH_WIDE_OPEN("gesture_mouth_wide_open", "Boca: Abrir Boca Grande", FaceAction.NONE),
         LIPS_PRESSED("gesture_lips_pressed", "Boca: Comprimir / Fruncir Labios", FaceAction.NONE),
         TONGUE_OUT("gesture_tongue_out", "Lengua: Sacar Lengua / Estirar Mentón", FaceAction.NONE)
@@ -58,7 +58,9 @@ object GesturePrefs {
         EDGE_TOP_DOWN("edge_top_down", "Borde Superior -> Abajo"),
         EDGE_LEFT_RIGHT("edge_left_right", "Borde Izquierdo -> Derecha"),
         EDGE_RIGHT_LEFT("edge_right_left", "Borde Derecho -> Izquierda"),
-        CLICK_AT_CURSOR("click_at_cursor", "Clic en Posición del Cursor");
+        CLICK_AT_CURSOR("click_at_cursor", "Clic en Posición del Cursor"),
+        SWIPE_UP_AT_CURSOR("swipe_up_at_cursor", "Cursor -> Deslizar Video Arriba"),
+        SWIPE_DOWN_AT_CURSOR("swipe_down_at_cursor", "Cursor -> Deslizar Video Abajo");
 
         companion object {
             fun fromId(id: String?): FaceAction =

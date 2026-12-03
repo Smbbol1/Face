@@ -17,6 +17,7 @@ object FaceActionExecutor {
     var lastDispatchResult = "Sin gestos ejecutados aun"
 
     fun execute(service: AccessibilityService, action: GesturePrefs.FaceAction) {
+        (service as? FaceControlService)?.logAudit("EXEC -> ${action.name} (${action.label})")
         val wm = service.getSystemService(Context.WINDOW_SERVICE) as WindowManager
         val size = Point()
         @Suppress("DEPRECATION")
@@ -55,10 +56,24 @@ object FaceActionExecutor {
             GesturePrefs.FaceAction.EDGE_RIGHT_LEFT -> dispatchSwipe(service, w * 0.97f, cy, w * 0.30f, cy, 220L)
             GesturePrefs.FaceAction.CLICK_AT_CURSOR -> {
                 val svc = service as? FaceControlService
-                val tx = svc?.getCursorX() ?: cx
-                val ty = svc?.getCursorY() ?: cy
+                val tx = (svc?.getCursorX() ?: cx).coerceIn(w * 0.05f, w * 0.95f)
+                val ty = (svc?.getCursorY() ?: cy).coerceIn(h * 0.05f, h * 0.95f)
                 svc?.showGestureTrail(tx, ty, tx + 2f, ty + 2f)
                 dispatchTap(service, tx, ty)
+            }
+            GesturePrefs.FaceAction.SWIPE_UP_AT_CURSOR -> {
+                val svc = service as? FaceControlService
+                val tx = (svc?.getCursorX() ?: cx).coerceIn(w * 0.08f, w * 0.92f)
+                val startY = (svc?.getCursorY() ?: (h * 0.72f)).coerceIn(h * 0.45f, h * 0.88f)
+                val endY = (startY - h * 0.48f).coerceAtLeast(h * 0.12f)
+                dispatchSwipe(service, tx, startY, tx, endY, 220L)
+            }
+            GesturePrefs.FaceAction.SWIPE_DOWN_AT_CURSOR -> {
+                val svc = service as? FaceControlService
+                val tx = (svc?.getCursorX() ?: cx).coerceIn(w * 0.08f, w * 0.92f)
+                val startY = (svc?.getCursorY() ?: (h * 0.28f)).coerceIn(h * 0.12f, h * 0.55f)
+                val endY = (startY + h * 0.48f).coerceAtMost(h * 0.88f)
+                dispatchSwipe(service, tx, startY, tx, endY, 220L)
             }
         }
     }
@@ -103,10 +118,12 @@ object FaceActionExecutor {
         return object : AccessibilityService.GestureResultCallback() {
             override fun onCompleted(gestureDescription: GestureDescription?) {
                 lastDispatchResult = "OK: $label"
+                FaceControlService.instance?.logAudit("GESTURE OK: $label")
             }
 
             override fun onCancelled(gestureDescription: GestureDescription?) {
                 lastDispatchResult = "CANCELADO: $label"
+                FaceControlService.instance?.logAudit("GESTURE CANCELADO (bloqueado por sistema/app): $label")
             }
         }
     }

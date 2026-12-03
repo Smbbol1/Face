@@ -44,9 +44,29 @@ class FaceControlService : AccessibilityService(), LifecycleOwner {
         var lastDetectedLabel = "Ninguno"
         var lastCameraStatus = "Camara no iniciada"
         var lastFaceAngles = "Sin rostro detectado"
+        var lastFaceMetrics = "Ojos=- | Boca=- | Sonrisa=-"
         var lastActivePkg = "Ninguno"
+        var analysisFps = 0
+        private var frameCounter = 0
+        private var lastFpsTimestamp = 0L
+        private val auditLog = ArrayDeque<String>()
         var onGestureListener: ((String) -> Unit)? = null
+
+        fun addGlobalAudit(msg: String) {
+            val now = java.text.SimpleDateFormat("HH:mm:ss.SSS", java.util.Locale.getDefault()).format(java.util.Date())
+            synchronized(auditLog) {
+                if (auditLog.size >= 25) auditLog.removeFirst()
+                auditLog.addLast("[$now] $msg")
+            }
+        }
+
+        fun getAuditHistory(): String = synchronized(auditLog) {
+            if (auditLog.isEmpty()) "Sin eventos registrados aun." else auditLog.joinToString("
+")
+        }
     }
+
+    fun logAudit(msg: String) = addGlobalAudit(msg)
 
     override val lifecycle: Lifecycle get() = lifecycleRegistry
 
@@ -223,9 +243,27 @@ class FaceControlService : AccessibilityService(), LifecycleOwner {
             proxy.close()
             return
         }
+        val nowMs = System.currentTimeMillis()
+        frameCounter++
+        if (nowMs - lastFpsTimestamp >= 1000L) {
+            analysisFps = frameCounter
+            frameCounter = 0
+            lastFpsTimestamp = nowMs
+        }
         val image = InputImage.fromMediaImage(mediaImage, proxy.imageInfo.rotationDegrees)
         detector.process(image)
-            .addOnSuccessListener { faces -> faces.firstOrNull()?.let { evaluateFace(it) } }
+            .addOnSuccessListener { faces ->
+                val f = faces.firstOrNull()
+                if (f == null) {
+                    lastFaceAngles = "SIN ROSTRO EN ENCUADRE (revisa luz/camara frontal)"
+                } else {
+                    evaluateFace(f)
+                }
+            }
+            .addOnFailureListener { e ->
+                lastCameraStatus = "Error MLKit: ${e.message}"
+                logAudit("MLKit error: ${e.message}")
+            }
             .addOnCompleteListener { proxy.close() }
     }
 
@@ -268,16 +306,18 @@ class FaceControlService : AccessibilityService(), LifecycleOwner {
             ((botOuterY - topOuterY) / faceH).coerceAtLeast(0f)
         } else 0.08f
 
+        val cursorActive = GesturePrefs.isCursorMode(this)
+        lastFaceMetrics = "OjoI=${String.format("%.2f", leftOpen)} OjoD=${String.format("%.2f", rightOpen)} | Boca=${String.format("%.3f", mouthGapRatio)} | Sonrisa=${String.format("%.2f", smileProb)}"
         val diagThresh = threshold * 0.82f
         val detected: GesturePrefs.FaceGesture? = when {
-            pitch > diagThresh && yaw > diagThresh -> GesturePrefs.FaceGesture.HEAD_UP_LEFT
-            pitch > diagThresh && yaw < -diagThresh -> GesturePrefs.FaceGesture.HEAD_UP_RIGHT
-            pitch < -diagThresh && yaw > diagThresh -> GesturePrefs.FaceGesture.HEAD_DOWN_LEFT
-            pitch < -diagThresh && yaw < -diagThresh -> GesturePrefs.FaceGesture.HEAD_DOWN_RIGHT
-            pitch > threshold -> GesturePrefs.FaceGesture.HEAD_UP
-            pitch < -threshold -> GesturePrefs.FaceGesture.HEAD_DOWN
-            yaw > threshold + 4f -> GesturePrefs.FaceGesture.HEAD_LEFT
-            yaw < -(threshold + 4f) -> GesturePrefs.FaceGesture.HEAD_RIGHT
+            !cursorActive && pitch > diagThresh && yaw > diagThresh -> GesturePrefs.FaceGesture.HEAD_UP_LEFT
+            !cursorActive && pitch > diagThresh && yaw < -diagThresh -> GesturePrefs.FaceGesture.HEAD_UP_RIGHT
+            !cursorActive && pitch < -diagThresh && yaw > diagThresh -> GesturePrefs.FaceGesture.HEAD_DOWN_LEFT
+            !cursorActive && pitch < -diagThresh && yaw < -diagThresh -> GesturePrefs.FaceGesture.HEAD_DOWN_RIGHT
+            !cursorActive && pitch > threshold -> GesturePrefs.FaceGesture.HEAD_UP
+            !cursorActive && pitch < -threshold -> GesturePrefs.FaceGesture.HEAD_DOWN
+            !cursorActive && yaw > threshold + 4f -> GesturePrefs.FaceGesture.HEAD_LEFT
+            !cursorActive && yaw < -(threshold + 4f) -> GesturePrefs.FaceGesture.HEAD_RIGHT
             roll > threshold + 2f -> GesturePrefs.FaceGesture.TILT_LEFT
             roll < -(threshold + 2f) -> GesturePrefs.FaceGesture.TILT_RIGHT
             leftOpen < 0.22f && rightOpen < 0.22f -> GesturePrefs.FaceGesture.BLINK_BOTH
@@ -338,18 +378,24 @@ class FaceControlService : AccessibilityService(), LifecycleOwner {
 
     fun buildAuditReport(): String {
         val canGestures = hasRealGestureCapability()
+        val camPerm = ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+        val ovPerm = android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.M || android.provider.Settings.canDrawOverlays(this)
+        val dm = resources.displayMetrics
         return buildString {
-            appendLine("=== REPORTE AUDITORIA FACEPILOT ===")
-            appendLine("Servicio activo: $isRunning")
-            appendLine("Permiso gestos tactiles (canPerformGestures): $canGestures")
-            appendLine("Control habilitado en prefs: ${GesturePrefs.isControlEnabled(this@FaceControlService)}")
-            appendLine("En app objetivo: $isInTargetApp | Burbuja visible: ${overlayManager.isShowing()} | Pausado usuario: ${overlayManager.isPausedByUser}")
-            appendLine("App objetivo: ${GesturePrefs.getTargetAppName(this@FaceControlService)} (${GesturePrefs.getTargetPackage(this@FaceControlService)})")
-            appendLine("Ultima ventana detectada: $lastActivePkg")
-            appendLine("Estado camara: $lastCameraStatus")
-            appendLine("Ultima lectura rostro: $lastFaceAngles")
-            appendLine("Ultimo gesto detectado: $lastDetectedLabel")
-            appendLine("Resultado ejecucion tactil: ${FaceActionExecutor.lastDispatchResult}")
+            appendLine("=== AUDITOR EN VIVO FACEPILOT ===")
+            appendLine("Servicio: $isRunning | Gestos OS: $canGestures | CamaraPerm: $camPerm | OverlayPerm: $ovPerm")
+            appendLine("Control ON: ${GesturePrefs.isControlEnabled(this@FaceControlService)} | ModoCursor: ${GesturePrefs.isCursorMode(this@FaceControlService)} | Pausado: ${overlayManager.isPausedByUser}")
+            appendLine("EnAppObjetivo: $isInTargetApp | BurbujaVisible: ${overlayManager.isShowing()} | FPS Camara: $analysisFps")
+            appendLine("AppObjetivo: ${GesturePrefs.getTargetAppName(this@FaceControlService)} (${GesturePrefs.getTargetPackage(this@FaceControlService)})")
+            appendLine("VentanaActiva: $lastActivePkg | Pantalla: ${dm.widthPixels}x${dm.heightPixels}")
+            appendLine("CursorPos: (${overlayManager.cursorX.toInt()}, ${overlayManager.cursorY.toInt()})")
+            appendLine("Camara: $lastCameraStatus")
+            appendLine("Angulos: $lastFaceAngles")
+            appendLine("Metricas: $lastFaceMetrics")
+            appendLine("UltimoGesto: $lastDetectedLabel")
+            appendLine("Tactil: ${FaceActionExecutor.lastDispatchResult}")
+            appendLine("--- HISTORIAL EVENTOS (ULTIMOS 25) ---")
+            appendLine(getAuditHistory())
         }
     }
 

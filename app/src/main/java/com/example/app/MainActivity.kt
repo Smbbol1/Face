@@ -38,6 +38,14 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnToggleControl: MaterialButton
     private lateinit var btnLaunchWithBubble: MaterialButton
     private lateinit var btnSelectApp: MaterialButton
+    private lateinit var tvLiveAudit: TextView
+    private val auditHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val auditTicker = object : Runnable {
+        override fun run() {
+            updateLiveAuditBox()
+            auditHandler.postDelayed(this, 500L)
+        }
+    }
 
     private val requestCamera = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
         refreshStatus()
@@ -112,18 +120,34 @@ class MainActivity : AppCompatActivity() {
         }
         (btnAcc.parent as? LinearLayout)?.addView(btnLaunchWithBubble)
 
+        tvLiveAudit = TextView(this).apply {
+            textSize = 11.5f
+            typeface = android.graphics.Typeface.MONOSPACE
+            setTextColor(Color.parseColor("#E2E8F0"))
+            setBackgroundColor(Color.parseColor("#0B1120"))
+            setPadding(24, 20, 24, 20)
+            val lp = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = (12 * resources.displayMetrics.density).toInt()
+                bottomMargin = (8 * resources.displayMetrics.density).toInt()
+            }
+            layoutParams = lp
+        }
+        (btnAcc.parent as? LinearLayout)?.addView(tvLiveAudit)
+
         val btnCopyAudit = MaterialButton(this).apply {
-            text = "COPIAR REPORTE DE AUDITORIA"
+            text = "COPIAR REPORTE COMPLETO DE AUDITORIA"
             textSize = 13f
             cornerRadius = (12 * resources.displayMetrics.density).toInt()
             setBackgroundColor(Color.parseColor("#263348"))
             setTextColor(Color.parseColor("#F8FAFC"))
             setOnClickListener {
-                val report = FaceControlService.instance?.buildAuditReport()
-                    ?: "=== REPORTE AUDITORIA FACEPILOT ===\nServicio activo: false\nPermiso camara: ${ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED}\nControl habilitado: ${GesturePrefs.isControlEnabled(this@MainActivity)}"
+                val report = buildFallbackOrServiceAudit()
                 val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                 cm.setPrimaryClip(ClipData.newPlainText("FacePilot Audit", report))
-                Toast.makeText(this@MainActivity, "Reporte copiado al portapapeles", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this@MainActivity, "Reporte completo copiado al portapapeles", Toast.LENGTH_SHORT).show()
             }
         }
         (btnAcc.parent as? LinearLayout)?.addView(btnCopyAudit)
@@ -171,15 +195,44 @@ class MainActivity : AppCompatActivity() {
         buildGestureRows()
     }
 
+    private fun buildFallbackOrServiceAudit(): String {
+        val svc = FaceControlService.instance
+        if (svc != null) return svc.buildAuditReport()
+        val camOk = ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+        val ovOk = Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(this)
+        return buildString {
+            appendLine("=== AUDITOR EN VIVO FACEPILOT ===")
+            appendLine("Servicio Accesibilidad: DESCONECTADO (Activalo en Ajustes)")
+            appendLine("Permiso Camara: $camOk | Permiso Overlay: $ovOk")
+            appendLine("Control ON: ${GesturePrefs.isControlEnabled(this@MainActivity)} | ModoCursor: ${GesturePrefs.isCursorMode(this@MainActivity)}")
+            appendLine("AppObjetivo: ${GesturePrefs.getTargetAppName(this@MainActivity)} (${GesturePrefs.getTargetPackage(this@MainActivity)})")
+            appendLine("--- HISTORIAL EVENTOS ---")
+            appendLine(FaceControlService.getAuditHistory())
+        }
+    }
+
+    private fun updateLiveAuditBox() {
+        if (::tvLiveAudit.isInitialized) {
+            tvLiveAudit.text = buildFallbackOrServiceAudit()
+        }
+    }
+
     override fun onResume() {
         super.onResume()
         refreshStatus()
+        updateLiveAuditBox()
+        auditHandler.removeCallbacks(auditTicker)
+        auditHandler.post(auditTicker)
         FaceControlService.onGestureListener = { label ->
-            runOnUiThread { tvLastGesture.text = "Último gesto: $label" }
+            runOnUiThread {
+                tvLastGesture.text = "Último gesto: $label"
+                updateLiveAuditBox()
+            }
         }
     }
 
     override fun onPause() {
+        auditHandler.removeCallbacks(auditTicker)
         FaceControlService.onGestureListener = null
         super.onPause()
     }
