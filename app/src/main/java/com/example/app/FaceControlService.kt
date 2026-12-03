@@ -85,6 +85,8 @@ class FaceControlService : AccessibilityService(), LifecycleOwner {
         lifecycleRegistry.currentState = Lifecycle.State.STARTED
         lifecycleRegistry.currentState = Lifecycle.State.RESUMED
         // Mantener serviceInfo intacto desde XML para preservar CAPABILITY_CAN_PERFORM_GESTURES
+        val capsVal = serviceInfo?.capabilities ?: -1
+        logAudit("onServiceConnected -> caps=$capsVal | canGestures=${hasRealGestureCapability()}")
         val currentPkg = rootInActiveWindow?.packageName?.toString()
         if (currentPkg != null && isTargetOrTikTok(currentPkg)) {
             activateForTargetApp()
