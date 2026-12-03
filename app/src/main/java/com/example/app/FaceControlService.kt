@@ -38,6 +38,9 @@ class FaceControlService : AccessibilityService(), LifecycleOwner {
     private var lastTriggerTime = 0L
     private var wasInTargetApp = false
     private var lastPromptedPkg = ""
+    private var lastProcessedFrameMs = 0L
+    private var lastActivityMs = 0L
+    private var screenOffReceiver: android.content.BroadcastReceiver? = null
 
     companion object {
         var instance: FaceControlService? = null
@@ -76,6 +79,16 @@ class FaceControlService : AccessibilityService(), LifecycleOwner {
         lifecycleRegistry.currentState = Lifecycle.State.CREATED
         cameraExecutor = Executors.newSingleThreadExecutor()
         overlayManager = FloatingOverlayManager(this)
+        val rx = object : android.content.BroadcastReceiver() {
+            override fun onReceive(ctx: android.content.Context?, intent: android.content.Intent?) {
+                if (intent?.action == android.content.Intent.ACTION_SCREEN_OFF) {
+                    stopCameraAnalysis()
+                    lastCameraStatus = "Camara apagada (pantalla bloqueada)"
+                }
+            }
+        }
+        screenOffReceiver = rx
+        registerReceiver(rx, android.content.IntentFilter(android.content.Intent.ACTION_SCREEN_OFF))
     }
 
     override fun onServiceConnected() {
@@ -205,16 +218,24 @@ class FaceControlService : AccessibilityService(), LifecycleOwner {
             }
             val provider = providerFuture.get()
             cameraProvider = provider
+            val needsLipContours = listOf(
+                GesturePrefs.FaceGesture.MOUTH_OPEN,
+                GesturePrefs.FaceGesture.MOUTH_WIDE_OPEN,
+                GesturePrefs.FaceGesture.LIPS_PRESSED,
+                GesturePrefs.FaceGesture.TONGUE_OUT
+            ).any { GesturePrefs.getAction(this, it) != GesturePrefs.FaceAction.NONE }
+            val contourMode = if (needsLipContours) FaceDetectorOptions.CONTOUR_MODE_ALL else FaceDetectorOptions.CONTOUR_MODE_NONE
             val options = FaceDetectorOptions.Builder()
                 .setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_FAST)
-                .setContourMode(FaceDetectorOptions.CONTOUR_MODE_ALL)
+                .setContourMode(contourMode)
                 .setClassificationMode(FaceDetectorOptions.CLASSIFICATION_MODE_ALL)
-                .setMinFaceSize(0.10f)
+                .setMinFaceSize(0.14f)
                 .build()
             val detector = FaceDetection.getClient(options)
             activeDetector = detector
+            @Suppress("DEPRECATION")
             val analysis = ImageAnalysis.Builder()
-                .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
+                .setTargetResolution(android.util.Size(480, 360))
                 .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                 .build()
             analysis.setAnalyzer(cameraExecutor) { proxy -> processFrame(proxy, detector) }
@@ -245,22 +266,27 @@ class FaceControlService : AccessibilityService(), LifecycleOwner {
 
     private fun processFrame(proxy: ImageProxy, detector: FaceDetector) {
         val nowMs = System.currentTimeMillis()
+        val isIdle = (nowMs - lastActivityMs) > 8000L
+        val minIntervalMs = if (isIdle) 320L else 85L
+        if (nowMs - lastProcessedFrameMs < minIntervalMs) {
+            proxy.close()
+            return
+        }
+        lastProcessedFrameMs = nowMs
         frameCounter++
         if (nowMs - lastFpsTimestamp >= 1000L) {
             analysisFps = frameCounter
             frameCounter = 0
             lastFpsTimestamp = nowMs
         }
-        val bmp = try {
-            proxy.toBitmap()
-        } catch (e: Exception) {
-            lastCameraStatus = "Error toBitmap: ${e.message}"
+        val mediaImage = proxy.image
+        if (mediaImage == null) {
             proxy.close()
             return
         }
         val baseRot = proxy.imageInfo.rotationDegrees
         val rotToUse = preferredRotationOverride ?: baseRot
-        val image = InputImage.fromBitmap(bmp, rotToUse)
+        val image = InputImage.fromMediaImage(mediaImage, rotToUse)
         detector.process(image)
             .addOnSuccessListener { faces ->
                 val f = faces.firstOrNull()
@@ -268,7 +294,7 @@ class FaceControlService : AccessibilityService(), LifecycleOwner {
                     val candidates = listOf(0, 90, 180, 270)
                     val nextIdx = (candidates.indexOf(rotToUse) + 1) % candidates.size
                     preferredRotationOverride = candidates[nextIdx]
-                    lastFaceAngles = "SIN ROSTRO RGB (${bmp.width}x${bmp.height} rot=${rotToUse}°)"
+                    lastFaceAngles = "SIN ROSTRO YUV (${proxy.width}x${proxy.height} rot=${rotToUse}°)"
                 } else {
                     evaluateFace(f)
                 }
@@ -347,6 +373,7 @@ class FaceControlService : AccessibilityService(), LifecycleOwner {
         }
 
         if (detected != null) {
+            lastActivityMs = now
             val action = GesturePrefs.getAction(this, detected)
             if (action != GesturePrefs.FaceAction.NONE) {
                 lastTriggerTime = now
@@ -423,6 +450,8 @@ class FaceControlService : AccessibilityService(), LifecycleOwner {
     override fun onDestroy() {
         instance = null
         isRunning = false
+        screenOffReceiver?.let { try { unregisterReceiver(it) } catch (_: Exception) {} }
+        screenOffReceiver = null
         stopCameraAnalysis()
         overlayManager.hide()
         lifecycleRegistry.currentState = Lifecycle.State.DESTROYED
