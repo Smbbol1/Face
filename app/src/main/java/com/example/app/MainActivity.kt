@@ -409,7 +409,8 @@ class MainActivity : AppCompatActivity() {
         }
         parent.addView(btnPilot)
 
-        val curFast = GesturePrefs.getFastSpeedThreshold(this).coerceIn(25f, 110f)
+        val rawFast = GesturePrefs.getFastSpeedThreshold(this).coerceIn(25f, 110f)
+        val curFast = 25f + (kotlin.math.round((rawFast - 25f) / 5f) * 5f)
         val tvFast = TextView(this).apply {
             text = "Umbral movimiento rápido: ${curFast.toInt()} °/s"
             setTextColor(Color.parseColor("#F8FAFC"))
@@ -424,7 +425,8 @@ class MainActivity : AppCompatActivity() {
         }
         parent.addView(tvFast); parent.addView(slFast)
 
-        val curMouth = GesturePrefs.getMouthSensitivity(this).coerceIn(0.03f, 0.14f)
+        val rawMouth = GesturePrefs.getMouthSensitivity(this).coerceIn(0.03f, 0.14f)
+        val curMouth = (0.03f + (kotlin.math.round((rawMouth - 0.03f) / 0.005f) * 0.005f)).coerceIn(0.03f, 0.14f)
         val tvMouth = TextView(this).apply {
             text = "Sensibilidad apertura boca: ${String.format("%.3f", curMouth)}"
             setTextColor(Color.parseColor("#F8FAFC"))
@@ -439,7 +441,8 @@ class MainActivity : AppCompatActivity() {
         }
         parent.addView(tvMouth); parent.addView(slMouth)
 
-        val curBlink = GesturePrefs.getBlinkHoldMs(this).toFloat().coerceIn(120f, 700f)
+        val rawBlink = GesturePrefs.getBlinkHoldMs(this).toFloat().coerceIn(120f, 700f)
+        val curBlink = 120f + (kotlin.math.round((rawBlink - 120f) / 20f) * 20f)
         val tvBlink = TextView(this).apply {
             text = "Tiempo parpadeo sostenido: ${curBlink.toInt()} ms"
             setTextColor(Color.parseColor("#F8FAFC"))
@@ -454,7 +457,8 @@ class MainActivity : AppCompatActivity() {
         }
         parent.addView(tvBlink); parent.addView(slBlink)
 
-        val curDouble = GesturePrefs.getDoubleGestureWindowMs(this).toFloat().coerceIn(500f, 1600f)
+        val rawDouble = GesturePrefs.getDoubleGestureWindowMs(this).toFloat().coerceIn(500f, 1600f)
+        val curDouble = 500f + (kotlin.math.round((rawDouble - 500f) / 50f) * 50f)
         val tvDouble = TextView(this).apply {
             text = "Ventana doble gesto lengua (2x): ${curDouble.toInt()} ms"
             setTextColor(Color.parseColor("#F8FAFC"))

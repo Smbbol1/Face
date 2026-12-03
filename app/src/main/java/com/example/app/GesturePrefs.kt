@@ -140,7 +140,7 @@ object GesturePrefs {
 
     fun getFastSpeedThreshold(ctx: Context): Float =
         ctx.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
-            .getFloat("fast_speed_deg_sec", 48f)
+            .getFloat("fast_speed_deg_sec", 50f)
 
     fun setFastSpeedThreshold(ctx: Context, degPerSec: Float) {
         ctx.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE).edit()
