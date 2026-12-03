@@ -222,29 +222,35 @@ class FaceControlService : AccessibilityService(), LifecycleOwner {
     fun setPilotTestMode(active: Boolean) {
         pilotTestActive = active
         if (active) {
-            startFrontCameraAnalysis()
-        } else if (!isInTargetApp) {
             stopCameraAnalysis()
+            startFrontCameraAnalysis()
+        } else {
+            stopCameraAnalysis()
+            if (isInTargetApp && GesturePrefs.isControlEnabled(this)) {
+                startFrontCameraAnalysis()
+            }
         }
     }
 
     private fun startFrontCameraAnalysis() {
-        if (isCameraRunning || (!isInTargetApp && !pilotTestActive) || !GesturePrefs.isControlEnabled(this)) return
+        if (isCameraRunning || (!isInTargetApp && !pilotTestActive)) return
+        if (!pilotTestActive && !GesturePrefs.isControlEnabled(this)) return
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) return
         isCameraRunning = true
         val providerFuture = ProcessCameraProvider.getInstance(this)
         providerFuture.addListener({
-            if (!isCameraRunning || (!isInTargetApp && !pilotTestActive) || !GesturePrefs.isControlEnabled(this)) {
+            if (!isCameraRunning || (!isInTargetApp && !pilotTestActive) || (!pilotTestActive && !GesturePrefs.isControlEnabled(this))) {
                 isCameraRunning = false
                 return@addListener
             }
             val provider = providerFuture.get()
             cameraProvider = provider
-            val needsLipContours = listOf(
+            val needsLipContours = pilotTestActive || listOf(
                 GesturePrefs.FaceGesture.MOUTH_OPEN,
                 GesturePrefs.FaceGesture.MOUTH_WIDE_OPEN,
                 GesturePrefs.FaceGesture.LIPS_PRESSED,
-                GesturePrefs.FaceGesture.TONGUE_OUT
+                GesturePrefs.FaceGesture.TONGUE_OUT,
+                GesturePrefs.FaceGesture.TONGUE_DOUBLE
             ).any { GesturePrefs.getAction(this, it) != GesturePrefs.FaceAction.NONE }
             val contourMode = if (needsLipContours) FaceDetectorOptions.CONTOUR_MODE_ALL else FaceDetectorOptions.CONTOUR_MODE_NONE
             val options = FaceDetectorOptions.Builder()
@@ -329,7 +335,7 @@ class FaceControlService : AccessibilityService(), LifecycleOwner {
     }
 
     private fun evaluateFace(face: Face) {
-        if (!GesturePrefs.isControlEnabled(this) || overlayManager.isPausedByUser) return
+        if (!pilotTestActive && (!GesturePrefs.isControlEnabled(this) || overlayManager.isPausedByUser)) return
 
         val now = System.currentTimeMillis()
         val threshold = GesturePrefs.getAngleThreshold(this)
@@ -458,8 +464,21 @@ class FaceControlService : AccessibilityService(), LifecycleOwner {
             else -> null
         }
 
-        val liveLabel = detected?.label ?: if (mouthIsOpenNow) "Boca Abierta (Detectada)" else "Neutro"
-        onLiveTelemetryListener?.invoke(mouthIsOpenNow, pitch, pitchSpeed, liveReactionMs, liveLabel)
+        val avatarPose = when {
+            tongueRawNow -> "TONGUE"
+            mouthIsOpenNow -> "MOUTH"
+            bothClosedNow -> "BLINK"
+            smileProb > 0.68f -> "SMILE"
+            pitch > threshold -> "UP"
+            pitch < -threshold -> "DOWN"
+            yaw > threshold + 4f -> "LEFT"
+            yaw < -(threshold + 4f) -> "RIGHT"
+            roll > threshold + 3f -> "TILT_L"
+            roll < -(threshold + 3f) -> "TILT_R"
+            else -> "NEUTRAL"
+        }
+        val liveLabel = detected?.label ?: if (mouthIsOpenNow) "Boca Abierta" else "Neutro"
+        onLiveTelemetryListener?.invoke(mouthIsOpenNow, pitch, pitchSpeed, liveReactionMs, "$avatarPose|$liveLabel")
 
         if (detected != null) triggerDetectedGesture(detected, now)
     }

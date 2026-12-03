@@ -41,7 +41,25 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvLiveAudit: TextView
     private var tvPilotFaceIcon: TextView? = null
     private var tvPilotMetrics: TextView? = null
+    private var tvPilotStepTitle: TextView? = null
+    private var btnPilotOkNext: MaterialButton? = null
     private var isPilotRunning = false
+    private var pilotStepIndex = 0
+    private var pilotStepDetected = false
+    private val pilotSteps = listOf(
+        Pair("MOUTH", "Paso 1/12: Abre la boca"),
+        Pair("HEAD_UP_SLOW", "Paso 2/12: Sube la cabeza LENTO"),
+        Pair("HEAD_UP_FAST", "Paso 3/12: Sube la cabeza RÁPIDO"),
+        Pair("HEAD_DOWN_SLOW", "Paso 4/12: Baja la cabeza LENTO"),
+        Pair("HEAD_DOWN_FAST", "Paso 5/12: Baja la cabeza RÁPIDO"),
+        Pair("HEAD_LEFT", "Paso 6/12: Gira cabeza a la IZQUIERDA"),
+        Pair("HEAD_RIGHT", "Paso 7/12: Gira cabeza a la DERECHA"),
+        Pair("TILT", "Paso 8/12: Inclina la cabeza a un lado"),
+        Pair("BLINK", "Paso 9/12: Cierra ambos ojos (Parpadeo)"),
+        Pair("SMILE", "Paso 10/12: Haz una SONRISA"),
+        Pair("TONGUE_ONCE", "Paso 11/12: Saca la lengua 1 VEZ"),
+        Pair("TONGUE_DOUBLE", "Paso 12/12: Saca la lengua 2 VECES seguidas")
+    )
     private val auditHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private val auditTicker = object : Runnable {
         override fun run() {
@@ -232,13 +250,15 @@ class MainActivity : AppCompatActivity() {
                 updateLiveAuditBox()
             }
         }
-        FaceControlService.onLiveTelemetryListener = { mouthOpen, pitchDeg, speedDegSec, reactionMs, liveLabel ->
+        FaceControlService.onLiveTelemetryListener = { mouthOpen, pitchDeg, speedDegSec, reactionMs, rawPayload ->
             runOnUiThread {
-                tvPilotFaceIcon?.text = if (mouthOpen) "😮" else "😐"
-                tvPilotFaceIcon?.setBackgroundColor(
-                    if (mouthOpen) Color.parseColor("#10B981") else Color.parseColor("#1E293B")
-                )
-                tvPilotMetrics?.text = "Estado: $liveLabel\nReacción boca: ${reactionMs} ms | Ángulo: ${pitchDeg.toInt()}° | Velocidad: ${speedDegSec.toInt()}°/s"
+                val parts = rawPayload.split("|", limit = 2)
+                val pose = parts.getOrElse(0) { "NEUTRAL" }
+                val label = parts.getOrElse(1) { rawPayload }
+                animatePilotAvatar(pose, mouthOpen)
+                checkPilotStepMatch(pose, label, speedDegSec)
+                val statusTag = if (pilotStepDetected) "✅ DETECTADO — Pulsa OK" else "⏳ Esperando gesto..."
+                tvPilotMetrics?.text = "$statusTag\nDetectado: $label\nReacción: ${reactionMs} ms | Ángulo: ${pitchDeg.toInt()}° | Vel: ${speedDegSec.toInt()}°/s"
             }
         }
     }
@@ -383,6 +403,38 @@ class MainActivity : AppCompatActivity() {
         pilotRow.addView(metricsView)
         parent.addView(pilotRow)
 
+        val stepTitleView = TextView(this).apply {
+            text = pilotSteps[0].second
+            setTextColor(Color.parseColor("#FACC15"))
+            textSize = 14f
+            setPadding((6 * dp).toInt(), (10 * dp).toInt(), (6 * dp).toInt(), (4 * dp).toInt())
+        }
+        tvPilotStepTitle = stepTitleView
+        parent.addView(stepTitleView)
+
+        val okBtn = MaterialButton(this).apply {
+            text = "OK — SIGUIENTE PASO (1/12)"
+            textSize = 13f
+            cornerRadius = (12 * dp).toInt()
+            setBackgroundColor(Color.parseColor("#334155"))
+            setTextColor(Color.WHITE)
+            val lp = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = (4 * dp).toInt() }
+            layoutParams = lp
+            setOnClickListener {
+                pilotStepIndex = (pilotStepIndex + 1) % pilotSteps.size
+                pilotStepDetected = false
+                tvPilotStepTitle?.text = pilotSteps[pilotStepIndex].second
+                text = "OK — SIGUIENTE PASO (${pilotStepIndex + 1}/${pilotSteps.size})"
+                setBackgroundColor(Color.parseColor("#334155"))
+                setTextColor(Color.WHITE)
+            }
+        }
+        btnPilotOkNext = okBtn
+        parent.addView(okBtn)
+
         val btnPilot = MaterialButton(this).apply {
             text = "INICIAR PRUEBA PILOTO EN VIVO"
             textSize = 13f
@@ -473,6 +525,60 @@ class MainActivity : AppCompatActivity() {
             }
         }
         parent.addView(tvDouble); parent.addView(slDouble)
+    }
+
+    private fun animatePilotAvatar(pose: String, mouthOpen: Boolean) {
+        val icon = tvPilotFaceIcon ?: return
+        var tx = 0f
+        var ty = 0f
+        var rot = 0f
+        var emoji = if (mouthOpen) "😮" else "😐"
+        when (pose) {
+            "MOUTH" -> emoji = "😮"
+            "TONGUE" -> emoji = "😛"
+            "BLINK" -> emoji = "😑"
+            "SMILE" -> emoji = "😄"
+            "UP" -> { emoji = "🙄"; ty = -18f }
+            "DOWN" -> { emoji = "😔"; ty = 18f }
+            "LEFT" -> { emoji = "👈"; tx = -22f }
+            "RIGHT" -> { emoji = "👉"; tx = 22f }
+            "TILT_L" -> { emoji = "🙃"; rot = -22f }
+            "TILT_R" -> { emoji = "🙃"; rot = 22f }
+        }
+        icon.text = emoji
+        icon.translationX = tx
+        icon.translationY = ty
+        icon.rotation = rot
+        icon.setBackgroundColor(
+            if (pose != "NEUTRAL" || mouthOpen) Color.parseColor("#10B981") else Color.parseColor("#1E293B")
+        )
+    }
+
+    private fun checkPilotStepMatch(pose: String, label: String, speedDegSec: Float) {
+        if (!isPilotRunning || pilotStepDetected) return
+        val fastThresh = GesturePrefs.getFastSpeedThreshold(this)
+        val expected = pilotSteps[pilotStepIndex].first
+        val matched = when (expected) {
+            "MOUTH" -> pose == "MOUTH" || label.contains("Boca", ignoreCase = true)
+            "HEAD_UP_SLOW" -> pose == "UP" && speedDegSec < fastThresh
+            "HEAD_UP_FAST" -> pose == "UP" && speedDegSec >= fastThresh
+            "HEAD_DOWN_SLOW" -> pose == "DOWN" && speedDegSec < fastThresh
+            "HEAD_DOWN_FAST" -> pose == "DOWN" && speedDegSec >= fastThresh
+            "HEAD_LEFT" -> pose == "LEFT"
+            "HEAD_RIGHT" -> pose == "RIGHT"
+            "TILT" -> pose == "TILT_L" || pose == "TILT_R"
+            "BLINK" -> pose == "BLINK"
+            "SMILE" -> pose == "SMILE"
+            "TONGUE_ONCE" -> pose == "TONGUE" || label.contains("Lengua", ignoreCase = true)
+            "TONGUE_DOUBLE" -> label.contains("2 Veces", ignoreCase = true) || pose == "TONGUE"
+            else -> false
+        }
+        if (matched) {
+            pilotStepDetected = true
+            btnPilotOkNext?.setBackgroundColor(Color.parseColor("#22C55E"))
+            btnPilotOkNext?.setTextColor(Color.parseColor("#0F172A"))
+            btnPilotOkNext?.text = "✅ ¡DETECTADO! PULSA OK (${pilotStepIndex + 1}/${pilotSteps.size})"
+        }
     }
 
     private fun setupAppSelector() {
