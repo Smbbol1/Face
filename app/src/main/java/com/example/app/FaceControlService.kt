@@ -371,7 +371,10 @@ class FaceControlService : AccessibilityService(), LifecycleOwner {
             pitch = rawPitch - pitchBaseline
             yaw = rawYaw - yawBaseline
         }
-        if (kotlin.math.abs(pitch) < 6f && kotlin.math.abs(yaw) < 6f && kotlin.math.abs(roll) < 6f) {
+        if (kotlin.math.abs(pitch) > 10f || kotlin.math.abs(yaw) > 10f) {
+            lastActivityMs = now
+        }
+        if (kotlin.math.abs(pitch) < 8f && kotlin.math.abs(yaw) < 8f) {
             headGestureArmed = true
             pendingHeadGesture = null
             pendingHeadStartMs = 0L
@@ -506,17 +509,19 @@ class FaceControlService : AccessibilityService(), LifecycleOwner {
             roll < -(threshold + 3f) -> "TILT_R"
             else -> "NEUTRAL"
         }
-        val isHeadMove = detected != null && detected.name.startsWith("HEAD_") || detected?.name?.startsWith("TILT_") == true
+        val isHeadMove = detected != null && (detected.name.startsWith("HEAD_") || detected.name.startsWith("TILT_"))
         var confirmedGesture: GesturePrefs.FaceGesture? = detected
         if (isHeadMove && detected != null) {
             if (!headGestureArmed) {
                 confirmedGesture = null
             } else {
-                if (pendingHeadGesture != detected) {
+                val sameDir = pendingHeadGesture != null &&
+                    pendingHeadGesture!!.name.take(8) == detected.name.take(8)
+                if (!sameDir) {
                     pendingHeadGesture = detected
                     pendingHeadStartMs = now
                     confirmedGesture = null
-                } else if ((now - pendingHeadStartMs) < 280L) {
+                } else if ((now - pendingHeadStartMs) < 160L) {
                     confirmedGesture = null
                 } else {
                     headGestureArmed = false
