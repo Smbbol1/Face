@@ -608,10 +608,29 @@ class MainActivity : AppCompatActivity() {
                 .filter { pm.getLaunchIntentForPackage(it.packageName) != null }
                 .sortedBy { pm.getApplicationLabel(it).toString().lowercase() }
 
-            val names = apps.map { pm.getApplicationLabel(it).toString() }.toTypedArray()
+            val names = apps.map { pm.getApplicationLabel(it).toString() }
+            val dp = resources.displayMetrics.density
+            val iconSize = (36 * dp).toInt()
+            val pad = (12 * dp).toInt()
+
+            val adapter = object : ArrayAdapter<String>(this, android.R.layout.simple_list_item_1, names) {
+                override fun getView(position: Int, convertView: View?, parent: android.view.ViewGroup): View {
+                    val tv = super.getView(position, convertView, parent) as TextView
+                    val appInfo = apps[position]
+                    val icon = pm.getApplicationIcon(appInfo)
+                    icon.setBounds(0, 0, iconSize, iconSize)
+                    tv.setCompoundDrawables(icon, null, null, null)
+                    tv.compoundDrawablePadding = pad
+                    tv.text = names[position]
+                    tv.textSize = 15f
+                    tv.setPadding(pad, pad, pad, pad)
+                    return tv
+                }
+            }
+
             AlertDialog.Builder(this)
                 .setTitle("Selecciona la App Rápida")
-                .setItems(names) { _, which ->
+                .setAdapter(adapter) { _, which ->
                     val chosen = apps[which]
                     val label = names[which]
                     GesturePrefs.setTargetApp(this, chosen.packageName, label)
@@ -624,7 +643,6 @@ class MainActivity : AppCompatActivity() {
 
     private fun buildGestureRows() {
         val container = findViewById<LinearLayout>(R.id.containerGestures)
-        container.removeAllViews()
         val dp = resources.displayMetrics.density
         val actions = GesturePrefs.FaceAction.values()
         val actionLabels = actions.map { it.label }
