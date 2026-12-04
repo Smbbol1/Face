@@ -48,6 +48,9 @@ class FaceControlService : AccessibilityService(), LifecycleOwner {
     private var lastTongueEndMs = 0L
     private var pendingSingleTongueRunnable: Runnable? = null
     private var mouthOpenStartMs = 0L
+    private var headGestureArmed = true
+    private var pendingHeadGesture: GesturePrefs.FaceGesture? = null
+    private var pendingHeadStartMs = 0L
 
     companion object {
         var instance: FaceControlService? = null
@@ -358,9 +361,21 @@ class FaceControlService : AccessibilityService(), LifecycleOwner {
             yawBaseline = rawYaw
             baselineCalibrated = true
         }
-        val pitch = rawPitch - pitchBaseline
-        val yaw = rawYaw - yawBaseline
+        var pitch = rawPitch - pitchBaseline
+        var yaw = rawYaw - yawBaseline
         val roll = face.headEulerAngleZ
+
+        if (kotlin.math.abs(pitch) < 5f && kotlin.math.abs(yaw) < 5f) {
+            pitchBaseline = pitchBaseline * 0.98f + rawPitch * 0.02f
+            yawBaseline = yawBaseline * 0.98f + rawYaw * 0.02f
+            pitch = rawPitch - pitchBaseline
+            yaw = rawYaw - yawBaseline
+        }
+        if (kotlin.math.abs(pitch) < 6f && kotlin.math.abs(yaw) < 6f && kotlin.math.abs(roll) < 6f) {
+            headGestureArmed = true
+            pendingHeadGesture = null
+            pendingHeadStartMs = 0L
+        }
 
         val dtSec = if (prevPitchTimeMs > 0L) ((now - prevPitchTimeMs).coerceAtLeast(15L) / 1000f) else 0.1f
         val pitchSpeed = kotlin.math.abs(pitch - prevPitch) / dtSec
@@ -491,10 +506,38 @@ class FaceControlService : AccessibilityService(), LifecycleOwner {
             roll < -(threshold + 3f) -> "TILT_R"
             else -> "NEUTRAL"
         }
-        val liveLabel = detected?.label ?: if (mouthIsOpenNow) "Boca Abierta" else "Neutro"
+        val isHeadMove = detected != null && detected.name.startsWith("HEAD_") || detected?.name?.startsWith("TILT_") == true
+        var confirmedGesture: GesturePrefs.FaceGesture? = detected
+        if (isHeadMove && detected != null) {
+            if (!headGestureArmed) {
+                confirmedGesture = null
+            } else {
+                if (pendingHeadGesture != detected) {
+                    pendingHeadGesture = detected
+                    pendingHeadStartMs = now
+                    confirmedGesture = null
+                } else if ((now - pendingHeadStartMs) < 280L) {
+                    confirmedGesture = null
+                } else {
+                    headGestureArmed = false
+                    pendingHeadGesture = null
+                    pendingHeadStartMs = 0L
+                    confirmedGesture = detected
+                }
+            }
+        } else {
+            pendingHeadGesture = null
+            pendingHeadStartMs = 0L
+        }
+
+        val liveLabel = confirmedGesture?.label
+            ?: if (isHeadMove && !headGestureArmed) "Regresa cabeza al centro (0°)"
+            else if (isHeadMove) "Confirmando gesto..."
+            else if (mouthIsOpenNow) "Boca Abierta"
+            else "Neutro"
         onLiveTelemetryListener?.invoke(mouthIsOpenNow, pitch, pitchSpeed, liveReactionMs, "$avatarPose|$liveLabel")
 
-        if (detected != null) triggerDetectedGesture(detected, now)
+        if (confirmedGesture != null) triggerDetectedGesture(confirmedGesture, now)
     }
 
     private fun triggerDetectedGesture(detected: GesturePrefs.FaceGesture, now: Long) {
