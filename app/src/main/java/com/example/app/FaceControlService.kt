@@ -39,11 +39,13 @@ class FaceControlService : AccessibilityService(), LifecycleOwner, SensorEventLi
     private var accelBaseRoll = 0f
     private var accelCalibrated = false
     private var accelArmed = true
+    private var accelNeutralSinceMs = 0L
     private var gyroBasePitch = 0f
     private var gyroBaseRoll = 0f
     private var gyroBaseYaw = 0f
     private var gyroCalibrated = false
     private var gyroArmed = true
+    private var gyroNeutralSinceMs = 0L
     private var lastMotionStatus = "Sensores inactivos"
     private lateinit var cameraExecutor: ExecutorService
     private lateinit var overlayManager: FloatingOverlayManager
@@ -780,8 +782,14 @@ class FaceControlService : AccessibilityService(), LifecycleOwner, SensorEventLi
             val minRollReset = minOf(tLeft, tRight) * 0.45f
             val linearShake = kotlin.math.abs(mag - SensorManager.GRAVITY_EARTH)
 
-            if (kotlin.math.abs(dPitch) < minPitchReset && kotlin.math.abs(dRoll) < minRollReset) {
-                accelArmed = true
+            val inAccelNeutral = kotlin.math.abs(dPitch) < minPitchReset && kotlin.math.abs(dRoll) < minRollReset
+            if (inAccelNeutral) {
+                if (accelNeutralSinceMs == 0L) accelNeutralSinceMs = now
+                if (!accelArmed && (now - accelNeutralSinceMs) >= GesturePrefs.getMotionNeutralHoldMs(this)) {
+                    accelArmed = true
+                }
+            } else {
+                accelNeutralSinceMs = 0L
             }
             if (!accelArmed) return
 
@@ -825,10 +833,16 @@ class FaceControlService : AccessibilityService(), LifecycleOwner, SensorEventLi
             val tTwistL = GesturePrefs.getGestureAngle(this, GesturePrefs.FaceGesture.GYRO_TWIST_LEFT)
             val tTwistR = GesturePrefs.getGestureAngle(this, GesturePrefs.FaceGesture.GYRO_TWIST_RIGHT)
 
-            if (kotlin.math.abs(dPitch) < minOf(tUp, tDown) * 0.45f &&
+            val inGyroNeutral = kotlin.math.abs(dPitch) < minOf(tUp, tDown) * 0.45f &&
                 kotlin.math.abs(dRoll) < minOf(tRollL, tRollR) * 0.45f &&
-                kotlin.math.abs(dYaw) < minOf(tTwistL, tTwistR) * 0.45f) {
-                gyroArmed = true
+                kotlin.math.abs(dYaw) < minOf(tTwistL, tTwistR) * 0.45f
+            if (inGyroNeutral) {
+                if (gyroNeutralSinceMs == 0L) gyroNeutralSinceMs = now
+                if (!gyroArmed && (now - gyroNeutralSinceMs) >= GesturePrefs.getMotionNeutralHoldMs(this)) {
+                    gyroArmed = true
+                }
+            } else {
+                gyroNeutralSinceMs = 0L
             }
             if (!gyroArmed) return
 

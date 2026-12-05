@@ -267,4 +267,14 @@ object GesturePrefs {
             .putFloat("gesture_angle_${gesture.key}", deg)
             .apply()
     }
+
+    fun getMotionNeutralHoldMs(ctx: Context): Long =
+        ctx.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            .getLong("motion_neutral_hold_ms", 600L)
+
+    fun setMotionNeutralHoldMs(ctx: Context, ms: Long) {
+        ctx.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE).edit()
+            .putLong("motion_neutral_hold_ms", ms)
+            .apply()
+    }
 }
