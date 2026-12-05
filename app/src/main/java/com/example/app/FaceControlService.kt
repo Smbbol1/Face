@@ -451,12 +451,12 @@ class FaceControlService : AccessibilityService(), LifecycleOwner {
         val tongueCatOn = pilotTestActive || GesturePrefs.isCategoryEnabled(this, "tongue")
         val tongueRawNow = tongueCatOn && mouthGapRatio in (mouthThresh * 0.65f)..(mouthThresh * 1.45f) &&
             lipThicknessRatio > 0.115f && smileProb < 0.45f
-        val diagThresh = angleThresh * 0.78f
+        val diagThresh = headThresh * 0.78f
         val hasUpFast = GesturePrefs.getAction(this, GesturePrefs.FaceGesture.HEAD_UP_FAST) != GesturePrefs.FaceAction.NONE
         val hasUpSlow = GesturePrefs.getAction(this, GesturePrefs.FaceGesture.HEAD_UP_SLOW) != GesturePrefs.FaceAction.NONE
         val hasDownFast = GesturePrefs.getAction(this, GesturePrefs.FaceGesture.HEAD_DOWN_FAST) != GesturePrefs.FaceAction.NONE
         val hasDownSlow = GesturePrefs.getAction(this, GesturePrefs.FaceGesture.HEAD_DOWN_SLOW) != GesturePrefs.FaceAction.NONE
-        val cursorActive = GesturePrefs.isHeadCursorEnabled(this)
+        val cursorActive = GesturePrefs.isCursorEnabled(this)
         val blockHead = cursorActive || mouthIsOpenNow || bothClosedNow
 
         val detected: GesturePrefs.FaceGesture? = when {
