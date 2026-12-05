@@ -277,4 +277,14 @@ object GesturePrefs {
             .putLong("motion_neutral_hold_ms", ms)
             .apply()
     }
+
+    fun isNeutralManualMode(ctx: Context): Boolean =
+        ctx.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            .getBoolean("neutral_manual_mode", false)
+
+    fun setNeutralManualMode(ctx: Context, manual: Boolean) {
+        ctx.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE).edit()
+            .putBoolean("neutral_manual_mode", manual)
+            .apply()
+    }
 }

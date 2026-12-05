@@ -891,16 +891,57 @@ class MainActivity : AppCompatActivity() {
         }
         val accelMasterBody = buildMasterModuleCard("accel", "📱 2. ACELERÓMETRO (Bajo Consumo) ▾", "Inclinación física individual por dirección", "#10B981")
         val savedHoldMs = GesturePrefs.getMotionNeutralHoldMs(this).coerceIn(50L, 15000L)
+        val isManualMode = GesturePrefs.isNeutralManualMode(this)
         val tvNeutralHold = TextView(this).apply {
-            text = "⏱️ Intervalo manual en punto neutral (segundos):"
+            text = "⏱️ Tiempo en punto neutral antes de repetir:"
             setTextColor(Color.parseColor("#A7F3D0"))
             textSize = 12.5f
+        }
+        val modeRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, (4 * dp).toInt(), 0, (4 * dp).toInt())
         }
         val manualRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = android.view.Gravity.CENTER_VERTICAL
+            visibility = if (isManualMode) View.VISIBLE else View.GONE
             setPadding(0, (4 * dp).toInt(), 0, (6 * dp).toInt())
         }
+        val btnModeDefault = MaterialButton(this).apply {
+            text = "POR DEFECTO (AUTO)"
+            textSize = 11.5f
+            cornerRadius = (10 * dp).toInt()
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = (6 * dp).toInt() }
+        }
+        val btnModeCustom = MaterialButton(this).apply {
+            text = "PERSONALIZADO"
+            textSize = 11.5f
+            cornerRadius = (10 * dp).toInt()
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        fun refreshModeButtons(manual: Boolean) {
+            btnModeDefault.setBackgroundColor(if (!manual) Color.parseColor("#10B981") else Color.parseColor("#1E293B"))
+            btnModeDefault.setTextColor(if (!manual) Color.parseColor("#0F172A") else Color.parseColor("#94A3B8"))
+            btnModeCustom.setBackgroundColor(if (manual) Color.parseColor("#00E5FF") else Color.parseColor("#1E293B"))
+            btnModeCustom.setTextColor(if (manual) Color.parseColor("#0F172A") else Color.parseColor("#94A3B8"))
+            manualRow.visibility = if (manual) View.VISIBLE else View.GONE
+        }
+        refreshModeButtons(isManualMode)
+        btnModeDefault.setOnClickListener {
+            GesturePrefs.setNeutralManualMode(this@MainActivity, false)
+            refreshModeButtons(false)
+            FaceControlService.instance?.recalibrateMotionSensors()
+            Toast.makeText(this@MainActivity, "Modo Por Defecto activo (rearme automático)", Toast.LENGTH_SHORT).show()
+        }
+        btnModeCustom.setOnClickListener {
+            GesturePrefs.setNeutralManualMode(this@MainActivity, true)
+            refreshModeButtons(true)
+            Toast.makeText(this@MainActivity, "Modo Personalizado activo: fija los segundos", Toast.LENGTH_SHORT).show()
+        }
+        modeRow.addView(btnModeDefault)
+        modeRow.addView(btnModeCustom)
+        accelMasterBody.addView(tvNeutralHold)
+        accelMasterBody.addView(modeRow)
         val etHoldSec = android.widget.EditText(this).apply {
             inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
             setText(String.format(java.util.Locale.US, "%.2f", savedHoldMs / 1000f))
@@ -935,7 +976,6 @@ class MainActivity : AppCompatActivity() {
         }
         manualRow.addView(etHoldSec)
         manualRow.addView(btnApplyHold)
-        accelMasterBody.addView(tvNeutralHold)
         accelMasterBody.addView(manualRow)
         listOf(GesturePrefs.FaceGesture.ACCEL_TILT_FORWARD, GesturePrefs.FaceGesture.ACCEL_TILT_BACKWARD, GesturePrefs.FaceGesture.ACCEL_TILT_LEFT, GesturePrefs.FaceGesture.ACCEL_TILT_RIGHT, GesturePrefs.FaceGesture.ACCEL_SHAKE).forEach { g -> addGestureRowTo(accelMasterBody, g) }
 

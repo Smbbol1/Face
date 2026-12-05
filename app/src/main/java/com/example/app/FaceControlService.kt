@@ -758,13 +758,17 @@ class FaceControlService : AccessibilityService(), LifecycleOwner, SensorEventLi
         if (!isInTargetApp || !GesturePrefs.isControlEnabled(this) || overlayManager.isPausedByUser) return
         val now = System.currentTimeMillis()
 
+        val manualHold = GesturePrefs.isNeutralManualMode(this)
+        val reqNeutralMs = if (manualHold) GesturePrefs.getMotionNeutralHoldMs(this) else 0L
+
         if (ev.sensor.type == Sensor.TYPE_ACCELEROMETER && GesturePrefs.isModuleEnabled(this, "accel")) {
             val ax = ev.values[0]
             val ay = ev.values[1]
             val az = ev.values[2]
             val mag = kotlin.math.sqrt((ax * ax + ay * ay + az * az).toDouble()).toFloat().coerceAtLeast(0.1f)
-            val pitchDeg = Math.toDegrees(kotlin.math.asin((az / mag).coerceIn(-1f, 1f).toDouble())).toFloat()
-            val rollDeg = Math.toDegrees(kotlin.math.asin((ax / mag).coerceIn(-1f, 1f).toDouble())).toFloat()
+            val pitchDeg = Math.toDegrees(kotlin.math.atan2(az.toDouble(), ay.toDouble())).toFloat()
+            val yz = kotlin.math.sqrt((ay * ay + az * az).toDouble()).toFloat().coerceAtLeast(0.1f)
+            val rollDeg = Math.toDegrees(kotlin.math.atan2(ax.toDouble(), yz.toDouble())).toFloat()
 
             if (!accelCalibrated) {
                 accelBasePitch = pitchDeg
@@ -772,20 +776,22 @@ class FaceControlService : AccessibilityService(), LifecycleOwner, SensorEventLi
                 accelCalibrated = true
                 return
             }
-            val dPitch = pitchDeg - accelBasePitch
+            var dPitch = pitchDeg - accelBasePitch
+            if (dPitch > 180f) dPitch -= 360f
+            if (dPitch < -180f) dPitch += 360f
             val dRoll = rollDeg - accelBaseRoll
             val tFwd = GesturePrefs.getGestureAngle(this, GesturePrefs.FaceGesture.ACCEL_TILT_FORWARD)
             val tBack = GesturePrefs.getGestureAngle(this, GesturePrefs.FaceGesture.ACCEL_TILT_BACKWARD)
             val tLeft = GesturePrefs.getGestureAngle(this, GesturePrefs.FaceGesture.ACCEL_TILT_LEFT)
             val tRight = GesturePrefs.getGestureAngle(this, GesturePrefs.FaceGesture.ACCEL_TILT_RIGHT)
-            val minPitchReset = minOf(tFwd, tBack) * 0.45f
-            val minRollReset = minOf(tLeft, tRight) * 0.45f
+            val minPitchReset = minOf(tFwd, tBack) * 0.55f
+            val minRollReset = minOf(tLeft, tRight) * 0.55f
             val linearShake = kotlin.math.abs(mag - SensorManager.GRAVITY_EARTH)
 
             val inAccelNeutral = kotlin.math.abs(dPitch) < minPitchReset && kotlin.math.abs(dRoll) < minRollReset
             if (inAccelNeutral) {
                 if (accelNeutralSinceMs == 0L) accelNeutralSinceMs = now
-                if (!accelArmed && (now - accelNeutralSinceMs) >= GesturePrefs.getMotionNeutralHoldMs(this)) {
+                if (!accelArmed && (now - accelNeutralSinceMs) >= reqNeutralMs) {
                     accelArmed = true
                 }
             } else {
@@ -795,14 +801,15 @@ class FaceControlService : AccessibilityService(), LifecycleOwner, SensorEventLi
 
             val g: GesturePrefs.FaceGesture? = when {
                 linearShake > 6.8f && GesturePrefs.getAction(this, GesturePrefs.FaceGesture.ACCEL_SHAKE) != GesturePrefs.FaceAction.NONE -> GesturePrefs.FaceGesture.ACCEL_SHAKE
-                dPitch > tFwd -> GesturePrefs.FaceGesture.ACCEL_TILT_FORWARD
-                dPitch < -tBack -> GesturePrefs.FaceGesture.ACCEL_TILT_BACKWARD
+                dPitch < -tFwd -> GesturePrefs.FaceGesture.ACCEL_TILT_FORWARD
+                dPitch > tBack -> GesturePrefs.FaceGesture.ACCEL_TILT_BACKWARD
                 dRoll > tLeft -> GesturePrefs.FaceGesture.ACCEL_TILT_LEFT
                 dRoll < -tRight -> GesturePrefs.FaceGesture.ACCEL_TILT_RIGHT
                 else -> null
             }
             if (g != null && GesturePrefs.getAction(this, g) != GesturePrefs.FaceAction.NONE) {
                 accelArmed = false
+                accelNeutralSinceMs = 0L
                 triggerDetectedGesture(g, now)
             }
         } else if (ev.sensor.type == Sensor.TYPE_ROTATION_VECTOR && GesturePrefs.isModuleEnabled(this, "gyro")) {
@@ -833,12 +840,12 @@ class FaceControlService : AccessibilityService(), LifecycleOwner, SensorEventLi
             val tTwistL = GesturePrefs.getGestureAngle(this, GesturePrefs.FaceGesture.GYRO_TWIST_LEFT)
             val tTwistR = GesturePrefs.getGestureAngle(this, GesturePrefs.FaceGesture.GYRO_TWIST_RIGHT)
 
-            val inGyroNeutral = kotlin.math.abs(dPitch) < minOf(tUp, tDown) * 0.45f &&
-                kotlin.math.abs(dRoll) < minOf(tRollL, tRollR) * 0.45f &&
-                kotlin.math.abs(dYaw) < minOf(tTwistL, tTwistR) * 0.45f
+            val inGyroNeutral = kotlin.math.abs(dPitch) < minOf(tUp, tDown) * 0.55f &&
+                kotlin.math.abs(dRoll) < minOf(tRollL, tRollR) * 0.55f &&
+                kotlin.math.abs(dYaw) < minOf(tTwistL, tTwistR) * 0.55f
             if (inGyroNeutral) {
                 if (gyroNeutralSinceMs == 0L) gyroNeutralSinceMs = now
-                if (!gyroArmed && (now - gyroNeutralSinceMs) >= GesturePrefs.getMotionNeutralHoldMs(this)) {
+                if (!gyroArmed && (now - gyroNeutralSinceMs) >= reqNeutralMs) {
                     gyroArmed = true
                 }
             } else {
