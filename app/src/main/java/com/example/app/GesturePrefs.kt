@@ -255,4 +255,16 @@ object GesturePrefs {
             .putLong("double_gesture_ms", ms)
             .apply()
     }
+
+    fun getGestureAngle(ctx: Context, gesture: FaceGesture): Float {
+        val fallback = if (getCategoryForGesture(gesture) == "gyro") getGyroAngleThreshold(ctx) else getAccelAngleThreshold(ctx)
+        return ctx.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            .getFloat("gesture_angle_${gesture.key}", fallback)
+    }
+
+    fun setGestureAngle(ctx: Context, gesture: FaceGesture, deg: Float) {
+        ctx.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE).edit()
+            .putFloat("gesture_angle_${gesture.key}", deg)
+            .apply()
+    }
 }

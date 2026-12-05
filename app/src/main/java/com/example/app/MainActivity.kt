@@ -773,6 +773,25 @@ class MainActivity : AppCompatActivity() {
                 target.addView(tv); target.addView(sl)
             }
             target.addView(spinner)
+            val isTiltOrGyro = (gesture.name.startsWith("ACCEL_TILT_") || gesture.name.startsWith("GYRO_"))
+            if (isTiltOrGyro) {
+                val initDeg = GesturePrefs.getGestureAngle(this@MainActivity, gesture).toInt().coerceIn(8, 45).toFloat()
+                val tvDeg = TextView(this).apply {
+                    text = "📐 Ángulo de inclinación: ${initDeg.toInt()}°"
+                    setTextColor(Color.parseColor("#38BDF8"))
+                    textSize = 12f
+                    setPadding((10 * dp).toInt(), (4 * dp).toInt(), 0, 0)
+                }
+                val slDeg = Slider(this).apply {
+                    valueFrom = 8f; valueTo = 45f; stepSize = 1f; value = initDeg
+                    addOnChangeListener { _, v, _ ->
+                        tvDeg.text = "📐 Ángulo de inclinación: ${v.toInt()}°"
+                        GesturePrefs.setGestureAngle(this@MainActivity, gesture, v)
+                    }
+                }
+                target.addView(tvDeg)
+                target.addView(slDeg)
+            }
         }
 
         fun buildMasterModuleCard(modKey: String, modTitle: String, modSub: String, accentHex: String): LinearLayout {
@@ -870,24 +889,57 @@ class MainActivity : AppCompatActivity() {
             faceMasterBody.addView(headerRow)
             gesturesInCat.forEach { g -> addGestureRowTo(faceMasterBody, g) }
         }
-        val accelMasterBody = buildMasterModuleCard("accel", "📱 2. ACELERÓMETRO (Bajo Consumo) ▾", "Inclinación física del teléfono sin gastar batería", "#10B981")
-        val savedAccelDeg = GesturePrefs.getAccelAngleThreshold(this).toInt().coerceIn(10, 45).toFloat()
-        val tvAccelAngle = TextView(this).apply { text = "Grado de inclinación Acelerómetro: ${savedAccelDeg.toInt()}°"; setTextColor(Color.parseColor("#A7F3D0")); textSize = 12.5f }
-        val slAccelAngle = Slider(this).apply {
-            valueFrom = 10f; valueTo = 45f; stepSize = 1f; value = savedAccelDeg
-            addOnChangeListener { _, v, _ -> tvAccelAngle.text = "Grado de inclinación Acelerómetro: ${v.toInt()}°"; GesturePrefs.setAccelAngleThreshold(this@MainActivity, v) }
+        val accelMasterBody = buildMasterModuleCard("accel", "📱 2. ACELERÓMETRO (Bajo Consumo) ▾", "Inclinación física individual por dirección", "#10B981")
+        val savedHoldMs = GesturePrefs.getMotionNeutralHoldMs(this).coerceIn(50L, 15000L)
+        val tvNeutralHold = TextView(this).apply {
+            text = "⏱️ Intervalo manual en punto neutral (segundos):"
+            setTextColor(Color.parseColor("#A7F3D0"))
+            textSize = 12.5f
         }
-        accelMasterBody.addView(tvAccelAngle); accelMasterBody.addView(slAccelAngle)
+        val manualRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            setPadding(0, (4 * dp).toInt(), 0, (6 * dp).toInt())
+        }
+        val etHoldSec = android.widget.EditText(this).apply {
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
+            setText(String.format(java.util.Locale.US, "%.2f", savedHoldMs / 1000f))
+            setTextColor(Color.WHITE)
+            setHintTextColor(Color.parseColor("#64748B"))
+            hint = "Ej. 0.60"
+            setBackgroundColor(Color.parseColor("#1E293B"))
+            setPadding((14 * dp).toInt(), (10 * dp).toInt(), (14 * dp).toInt(), (10 * dp).toInt())
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val btnApplyHold = MaterialButton(this).apply {
+            text = "FIJAR SEGUNDOS"
+            textSize = 12f
+            cornerRadius = (10 * dp).toInt()
+            setBackgroundColor(Color.parseColor("#10B981"))
+            setTextColor(Color.parseColor("#0F172A"))
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                leftMargin = (8 * dp).toInt()
+            }
+            setOnClickListener {
+                val raw = etHoldSec.text.toString().trim().replace(",", ".")
+                val sec = raw.toFloatOrNull()
+                if (sec == null || sec < 0.05f || sec > 15f) {
+                    Toast.makeText(this@MainActivity, "Ingresa un valor válido entre 0.05 y 15.0 segundos", Toast.LENGTH_SHORT).show()
+                } else {
+                    val ms = (sec * 1000f).toLong()
+                    GesturePrefs.setMotionNeutralHoldMs(this@MainActivity, ms)
+                    etHoldSec.setText(String.format(java.util.Locale.US, "%.2f", ms / 1000f))
+                    Toast.makeText(this@MainActivity, "Intervalo neutral fijado en ${String.format(java.util.Locale.US, "%.2f", ms / 1000f)} s", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+        manualRow.addView(etHoldSec)
+        manualRow.addView(btnApplyHold)
+        accelMasterBody.addView(tvNeutralHold)
+        accelMasterBody.addView(manualRow)
         listOf(GesturePrefs.FaceGesture.ACCEL_TILT_FORWARD, GesturePrefs.FaceGesture.ACCEL_TILT_BACKWARD, GesturePrefs.FaceGesture.ACCEL_TILT_LEFT, GesturePrefs.FaceGesture.ACCEL_TILT_RIGHT, GesturePrefs.FaceGesture.ACCEL_SHAKE).forEach { g -> addGestureRowTo(accelMasterBody, g) }
 
-        val gyroMasterBody = buildMasterModuleCard("gyro", "🧭 3. GIROSCOPIO / ROTACIÓN (Alta Precisión) ▾", "Filtra vibraciones al caminar o viajar", "#F59E0B")
-        val savedGyroDeg = GesturePrefs.getGyroAngleThreshold(this).toInt().coerceIn(10, 45).toFloat()
-        val tvGyroAngle = TextView(this).apply { text = "Grado de rotación Giroscopio: ${savedGyroDeg.toInt()}°"; setTextColor(Color.parseColor("#FDE68A")); textSize = 12.5f }
-        val slGyroAngle = Slider(this).apply {
-            valueFrom = 10f; valueTo = 45f; stepSize = 1f; value = savedGyroDeg
-            addOnChangeListener { _, v, _ -> tvGyroAngle.text = "Grado de rotación Giroscopio: ${v.toInt()}°"; GesturePrefs.setGyroAngleThreshold(this@MainActivity, v) }
-        }
-        gyroMasterBody.addView(tvGyroAngle); gyroMasterBody.addView(slGyroAngle)
+        val gyroMasterBody = buildMasterModuleCard("gyro", "🧭 3. GIROSCOPIO / ROTACIÓN (Alta Precisión) ▾", "Filtra vibraciones • Grados individuales por dirección", "#F59E0B")
         listOf(GesturePrefs.FaceGesture.GYRO_PITCH_UP, GesturePrefs.FaceGesture.GYRO_PITCH_DOWN, GesturePrefs.FaceGesture.GYRO_ROLL_LEFT, GesturePrefs.FaceGesture.GYRO_ROLL_RIGHT, GesturePrefs.FaceGesture.GYRO_TWIST_LEFT, GesturePrefs.FaceGesture.GYRO_TWIST_RIGHT).forEach { g -> addGestureRowTo(gyroMasterBody, g) }
 
         refreshRowHighlights()

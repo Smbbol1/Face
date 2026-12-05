@@ -772,20 +772,25 @@ class FaceControlService : AccessibilityService(), LifecycleOwner, SensorEventLi
             }
             val dPitch = pitchDeg - accelBasePitch
             val dRoll = rollDeg - accelBaseRoll
-            val thresh = GesturePrefs.getAccelAngleThreshold(this)
+            val tFwd = GesturePrefs.getGestureAngle(this, GesturePrefs.FaceGesture.ACCEL_TILT_FORWARD)
+            val tBack = GesturePrefs.getGestureAngle(this, GesturePrefs.FaceGesture.ACCEL_TILT_BACKWARD)
+            val tLeft = GesturePrefs.getGestureAngle(this, GesturePrefs.FaceGesture.ACCEL_TILT_LEFT)
+            val tRight = GesturePrefs.getGestureAngle(this, GesturePrefs.FaceGesture.ACCEL_TILT_RIGHT)
+            val minPitchReset = minOf(tFwd, tBack) * 0.45f
+            val minRollReset = minOf(tLeft, tRight) * 0.45f
             val linearShake = kotlin.math.abs(mag - SensorManager.GRAVITY_EARTH)
 
-            if (kotlin.math.abs(dPitch) < thresh * 0.45f && kotlin.math.abs(dRoll) < thresh * 0.45f) {
+            if (kotlin.math.abs(dPitch) < minPitchReset && kotlin.math.abs(dRoll) < minRollReset) {
                 accelArmed = true
             }
             if (!accelArmed) return
 
             val g: GesturePrefs.FaceGesture? = when {
                 linearShake > 6.8f && GesturePrefs.getAction(this, GesturePrefs.FaceGesture.ACCEL_SHAKE) != GesturePrefs.FaceAction.NONE -> GesturePrefs.FaceGesture.ACCEL_SHAKE
-                dPitch > thresh -> GesturePrefs.FaceGesture.ACCEL_TILT_FORWARD
-                dPitch < -thresh -> GesturePrefs.FaceGesture.ACCEL_TILT_BACKWARD
-                dRoll > thresh -> GesturePrefs.FaceGesture.ACCEL_TILT_LEFT
-                dRoll < -thresh -> GesturePrefs.FaceGesture.ACCEL_TILT_RIGHT
+                dPitch > tFwd -> GesturePrefs.FaceGesture.ACCEL_TILT_FORWARD
+                dPitch < -tBack -> GesturePrefs.FaceGesture.ACCEL_TILT_BACKWARD
+                dRoll > tLeft -> GesturePrefs.FaceGesture.ACCEL_TILT_LEFT
+                dRoll < -tRight -> GesturePrefs.FaceGesture.ACCEL_TILT_RIGHT
                 else -> null
             }
             if (g != null && GesturePrefs.getAction(this, g) != GesturePrefs.FaceAction.NONE) {
@@ -813,20 +818,27 @@ class FaceControlService : AccessibilityService(), LifecycleOwner, SensorEventLi
             if (dYaw < -180f) dYaw += 360f
             val dPitch = pitchDeg - gyroBasePitch
             val dRoll = rollDeg - gyroBaseRoll
-            val thresh = GesturePrefs.getGyroAngleThreshold(this)
+            val tUp = GesturePrefs.getGestureAngle(this, GesturePrefs.FaceGesture.GYRO_PITCH_UP)
+            val tDown = GesturePrefs.getGestureAngle(this, GesturePrefs.FaceGesture.GYRO_PITCH_DOWN)
+            val tRollL = GesturePrefs.getGestureAngle(this, GesturePrefs.FaceGesture.GYRO_ROLL_LEFT)
+            val tRollR = GesturePrefs.getGestureAngle(this, GesturePrefs.FaceGesture.GYRO_ROLL_RIGHT)
+            val tTwistL = GesturePrefs.getGestureAngle(this, GesturePrefs.FaceGesture.GYRO_TWIST_LEFT)
+            val tTwistR = GesturePrefs.getGestureAngle(this, GesturePrefs.FaceGesture.GYRO_TWIST_RIGHT)
 
-            if (kotlin.math.abs(dPitch) < thresh * 0.45f && kotlin.math.abs(dRoll) < thresh * 0.45f && kotlin.math.abs(dYaw) < (thresh + 8f) * 0.45f) {
+            if (kotlin.math.abs(dPitch) < minOf(tUp, tDown) * 0.45f &&
+                kotlin.math.abs(dRoll) < minOf(tRollL, tRollR) * 0.45f &&
+                kotlin.math.abs(dYaw) < minOf(tTwistL, tTwistR) * 0.45f) {
                 gyroArmed = true
             }
             if (!gyroArmed) return
 
             val g: GesturePrefs.FaceGesture? = when {
-                dPitch < -thresh -> GesturePrefs.FaceGesture.GYRO_PITCH_UP
-                dPitch > thresh -> GesturePrefs.FaceGesture.GYRO_PITCH_DOWN
-                dRoll < -thresh -> GesturePrefs.FaceGesture.GYRO_ROLL_LEFT
-                dRoll > thresh -> GesturePrefs.FaceGesture.GYRO_ROLL_RIGHT
-                dYaw < -(thresh + 8f) -> GesturePrefs.FaceGesture.GYRO_TWIST_LEFT
-                dYaw > (thresh + 8f) -> GesturePrefs.FaceGesture.GYRO_TWIST_RIGHT
+                dPitch < -tUp -> GesturePrefs.FaceGesture.GYRO_PITCH_UP
+                dPitch > tDown -> GesturePrefs.FaceGesture.GYRO_PITCH_DOWN
+                dRoll < -tRollL -> GesturePrefs.FaceGesture.GYRO_ROLL_LEFT
+                dRoll > tRollR -> GesturePrefs.FaceGesture.GYRO_ROLL_RIGHT
+                dYaw < -tTwistL -> GesturePrefs.FaceGesture.GYRO_TWIST_LEFT
+                dYaw > tTwistR -> GesturePrefs.FaceGesture.GYRO_TWIST_RIGHT
                 else -> null
             }
             if (g != null && GesturePrefs.getAction(this, g) != GesturePrefs.FaceAction.NONE) {
