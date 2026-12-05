@@ -196,6 +196,20 @@ object GesturePrefs {
         FaceGesture.TONGUE_OUT, FaceGesture.TONGUE_DOUBLE -> "tongue"
     }
 
+    fun getBlinkBothSec(ctx: Context): Int =
+        ctx.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE).getInt("blink_both_sec", 1)
+
+    fun setBlinkBothSec(ctx: Context, sec: Int) {
+        ctx.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE).edit().putInt("blink_both_sec", sec.coerceIn(1, 5)).apply()
+    }
+
+    fun getEyesLookUpSec(ctx: Context): Int =
+        ctx.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE).getInt("eyes_look_up_sec", 1)
+
+    fun setEyesLookUpSec(ctx: Context, sec: Int) {
+        ctx.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE).edit().putInt("eyes_look_up_sec", sec.coerceIn(1, 5)).apply()
+    }
+
     fun getDoubleGestureWindowMs(ctx: Context): Long =
         ctx.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
             .getLong("double_gesture_ms", 950L)

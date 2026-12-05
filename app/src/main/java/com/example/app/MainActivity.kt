@@ -729,19 +729,25 @@ class MainActivity : AppCompatActivity() {
                 textSize = 13f
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             }
+            fun stylePillToggle(btn: androidx.appcompat.widget.SwitchCompat, on: Boolean) {
+                btn.text = if (on) "ON" else "OFF"
+                btn.setTextColor(if (on) Color.parseColor("#062E22") else Color.parseColor("#CBD5E1"))
+                btn.background = android.graphics.drawable.GradientDrawable().apply {
+                    shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+                    cornerRadius = 999f
+                    setColor(if (on) Color.parseColor("#10B981") else Color.parseColor("#1E293B"))
+                    setStroke((1.5f * dp).toInt(), if (on) Color.parseColor("#34D399") else Color.parseColor("#475569"))
+                }
+            }
             val catToggle = androidx.appcompat.widget.SwitchCompat(this).apply {
                 val initOn = GesturePrefs.isCategoryEnabled(this@MainActivity, catKey)
                 isChecked = initOn
-                text = if (initOn) "ON" else "OFF"
                 textSize = 11.5f
-                setPadding((8 * dp).toInt(), (2 * dp).toInt(), (8 * dp).toInt(), (2 * dp).toInt())
-                setTextColor(if (initOn) Color.parseColor("#0F172A") else Color.parseColor("#94A3B8"))
-                setBackgroundColor(if (initOn) Color.parseColor("#10B981") else Color.parseColor("#1E293B"))
+                setPadding((12 * dp).toInt(), (4 * dp).toInt(), (10 * dp).toInt(), (4 * dp).toInt())
+                stylePillToggle(this, initOn)
                 setOnCheckedChangeListener { _, isChecked ->
                     GesturePrefs.setCategoryEnabled(this@MainActivity, catKey, isChecked)
-                    text = if (isChecked) "ON" else "OFF"
-                    setTextColor(if (isChecked) Color.parseColor("#0F172A") else Color.parseColor("#94A3B8"))
-                    setBackgroundColor(if (isChecked) Color.parseColor("#10B981") else Color.parseColor("#1E293B"))
+                    stylePillToggle(this, isChecked)
                     refreshRowHighlights()
                 }
             }
@@ -801,6 +807,14 @@ class MainActivity : AppCompatActivity() {
                 gestureTitles[gesture] = title
                 gestureSpinners[gesture] = spinner
                 container.addView(title)
+                if (gesture == GesturePrefs.FaceGesture.BLINK_BOTH || gesture == GesturePrefs.FaceGesture.EYES_LOOK_UP) {
+                    val isB = gesture == GesturePrefs.FaceGesture.BLINK_BOTH
+                    val ini = if (isB) GesturePrefs.getBlinkBothSec(this@MainActivity) else GesturePrefs.getEyesLookUpSec(this@MainActivity)
+                    val pre = if (isB) "⏱️ Tiempo ojos cerrados:" else "⏱️ Tiempo mirando arriba:"
+                    val tv = TextView(this@MainActivity).apply { text = "$pre ${ini}s (1s - 5s)"; setTextColor(Color.parseColor("#38BDF8")); textSize = 12f; setPadding((12 * dp).toInt(), (2 * dp).toInt(), 0, 0) }
+                    val sl = Slider(this@MainActivity).apply { valueFrom = 1f; valueTo = 5f; stepSize = 1f; value = ini.toFloat(); addOnChangeListener { _, v, _ -> val sec = v.toInt(); tv.text = "$pre ${sec}s (1s - 5s)"; if (isB) GesturePrefs.setBlinkBothSec(this@MainActivity, sec) else GesturePrefs.setEyesLookUpSec(this@MainActivity, sec) } }
+                    container.addView(tv); container.addView(sl)
+                }
                 container.addView(spinner)
             }
         }

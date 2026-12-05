@@ -438,54 +438,16 @@ class FaceControlService : AccessibilityService(), LifecycleOwner {
         val bothClosedNow = eyesClosedState
         if (bothClosedNow) { if (blinkStartMs == 0L) { blinkStartMs = now; blinkFiredInCurrentClose = false } }
         else { blinkStartMs = 0L; blinkFiredInCurrentClose = false }
-        val sustainedBlink = bothClosedNow && !blinkFiredInCurrentClose && blinkStartMs > 0L && (now - blinkStartMs) >= blinkHoldRequired
+        val blinkReqMs = GesturePrefs.getBlinkBothSec(this) * 1000L
+        val sustainedBlink = bothClosedNow && !blinkFiredInCurrentClose && blinkStartMs > 0L && (now - blinkStartMs) >= blinkReqMs
         if (sustainedBlink) blinkFiredInCurrentClose = true
-
+        val lookUpReqMs = GesturePrefs.getEyesLookUpSec(this) * 1000L
         val lookUpOn = pilotTestActive || (GesturePrefs.isCategoryEnabled(this, "eyes") && GesturePrefs.getAction(this, GesturePrefs.FaceGesture.EYES_LOOK_UP) != GesturePrefs.FaceAction.NONE)
-        val oneEyeUp = !bothClosedNow && kotlin.math.abs(pitch) < 12f && (leftOpen > 0.93f || rightOpen > 0.93f)
-        if (lookUpOn && oneEyeUp) { if (eyesLookUpStartMs == 0L) { eyesLookUpStartMs = now; eyesLookUpFired = false } }
-        else { eyesLookUpStartMs = 0L; eyesLookUpFired = false }
-        val sustainedEyesLookUp = lookUpOn && oneEyeUp && !eyesLookUpFired && eyesLookUpStartMs > 0L && (now - eyesLookUpStartMs) >= 240L
+        val headSteady = kotlin.math.abs(pitch) < 8.5f && kotlin.math.abs(yaw) < 10.5f && kotlin.math.abs(roll) < 10.5f
+        val eyesLookingUpNow = !bothClosedNow && headSteady && leftOpen > 0.90f && rightOpen > 0.90f
+        if (lookUpOn && eyesLookingUpNow) { if (eyesLookUpStartMs == 0L) { eyesLookUpStartMs = now; eyesLookUpFired = false } } else { eyesLookUpStartMs = 0L; eyesLookUpFired = false }
+        val sustainedEyesLookUp = lookUpOn && eyesLookingUpNow && !eyesLookUpFired && eyesLookUpStartMs > 0L && (now - eyesLookUpStartMs) >= lookUpReqMs
         if (sustainedEyesLookUp) eyesLookUpFired = true
-
-        val tongueRawNow = mouthGapRatio in (mouthThresh * 0.65f)..(mouthThresh * 1.45f) &&
-            lipThicknessRatio > 0.115f && smileProb < 0.45f
-
-        if (tongueRawNow && !tongueWasActive) {
-            tongueWasActive = true
-            val hasDoubleAction = GesturePrefs.getAction(this, GesturePrefs.FaceGesture.TONGUE_DOUBLE) != GesturePrefs.FaceAction.NONE
-            if (hasDoubleAction && (now - lastTongueEndMs) in 120L..doubleWindowMs) {
-                pendingSingleTongueRunnable?.let { uiHandler.removeCallbacks(it) }
-                pendingSingleTongueRunnable = null
-                lastTongueEndMs = 0L
-                triggerDetectedGesture(GesturePrefs.FaceGesture.TONGUE_DOUBLE, now)
-                return
-            } else if (hasDoubleAction) {
-                lastTongueEndMs = now
-                val r = Runnable {
-                    pendingSingleTongueRunnable = null
-                    triggerDetectedGesture(GesturePrefs.FaceGesture.TONGUE_OUT, System.currentTimeMillis())
-                }
-                pendingSingleTongueRunnable = r
-                uiHandler.postDelayed(r, doubleWindowMs)
-            } else {
-                triggerDetectedGesture(GesturePrefs.FaceGesture.TONGUE_OUT, now)
-                return
-            }
-        } else if (!tongueRawNow) {
-            tongueWasActive = false
-        }
-
-        val cursorActive = GesturePrefs.isCursorMode(this)
-        lastFaceMetrics = "OjoI=${String.format("%.2f", leftOpen)} OjoD=${String.format("%.2f", rightOpen)} | Boca=${String.format("%.3f", mouthGapRatio)} | Vel=${pitchSpeed.toInt()}°/s"
-
-        val diagThresh = threshold * 0.85f
-        val hasUpFast = GesturePrefs.getAction(this, GesturePrefs.FaceGesture.HEAD_UP_FAST) != GesturePrefs.FaceAction.NONE
-        val hasUpSlow = GesturePrefs.getAction(this, GesturePrefs.FaceGesture.HEAD_UP_SLOW) != GesturePrefs.FaceAction.NONE
-        val hasDownFast = GesturePrefs.getAction(this, GesturePrefs.FaceGesture.HEAD_DOWN_FAST) != GesturePrefs.FaceAction.NONE
-        val hasDownSlow = GesturePrefs.getAction(this, GesturePrefs.FaceGesture.HEAD_DOWN_SLOW) != GesturePrefs.FaceAction.NONE
-
-        val blockHead = cursorActive || mouthIsOpenNow || bothClosedNow
         val detected: GesturePrefs.FaceGesture? = when {
             sustainedBlink -> GesturePrefs.FaceGesture.BLINK_BOTH
             sustainedEyesLookUp -> GesturePrefs.FaceGesture.EYES_LOOK_UP
