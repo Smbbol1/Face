@@ -730,13 +730,9 @@ class MainActivity : AppCompatActivity() {
             ),
             "👁️ 4. OJOS Y SONRISA" to listOf(
                 GesturePrefs.FaceGesture.BLINK_BOTH,
-                GesturePrefs.FaceGesture.BLINK_BOTH_1S,
                 GesturePrefs.FaceGesture.BLINK_BOTH_1_5S,
-                GesturePrefs.FaceGesture.BLINK_BOTH_2S,
                 GesturePrefs.FaceGesture.BLINK_BOTH_2_5S,
-                GesturePrefs.FaceGesture.BLINK_BOTH_3S,
                 GesturePrefs.FaceGesture.BLINK_BOTH_3_5S,
-                GesturePrefs.FaceGesture.BLINK_BOTH_4S,
                 GesturePrefs.FaceGesture.WINK_LEFT,
                 GesturePrefs.FaceGesture.WINK_RIGHT,
                 GesturePrefs.FaceGesture.EYES_WIDE,
