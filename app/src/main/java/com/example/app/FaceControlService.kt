@@ -426,12 +426,37 @@ class FaceControlService : AccessibilityService(), LifecycleOwner {
         liveMouthOpen = mouthIsOpenNow
 
         val bothClosedNow = leftOpen < 0.20f && rightOpen < 0.20f
+        var timedBlinkGesture: GesturePrefs.FaceGesture? = null
+        val hasTimedBlink = listOf(
+            GesturePrefs.FaceGesture.BLINK_BOTH_1S,
+            GesturePrefs.FaceGesture.BLINK_BOTH_2S,
+            GesturePrefs.FaceGesture.BLINK_BOTH_3S,
+            GesturePrefs.FaceGesture.BLINK_BOTH_4S
+        ).any { GesturePrefs.getAction(this, it) != GesturePrefs.FaceAction.NONE }
+
         if (bothClosedNow) {
             if (blinkStartMs == 0L) blinkStartMs = now
+            val heldMs = now - blinkStartMs
+            if (hasTimedBlink && heldMs >= 4000L &&
+                GesturePrefs.getAction(this, GesturePrefs.FaceGesture.BLINK_BOTH_4S) != GesturePrefs.FaceAction.NONE
+            ) {
+                timedBlinkGesture = GesturePrefs.FaceGesture.BLINK_BOTH_4S
+                blinkStartMs = now + 10000L
+            }
         } else {
+            if (blinkStartMs in 1L..now && hasTimedBlink) {
+                val closedDuration = now - blinkStartMs
+                timedBlinkGesture = when {
+                    closedDuration >= 4000L -> GesturePrefs.FaceGesture.BLINK_BOTH_4S
+                    closedDuration >= 3000L -> GesturePrefs.FaceGesture.BLINK_BOTH_3S
+                    closedDuration >= 2000L -> GesturePrefs.FaceGesture.BLINK_BOTH_2S
+                    closedDuration >= 1000L -> GesturePrefs.FaceGesture.BLINK_BOTH_1S
+                    else -> null
+                }
+            }
             blinkStartMs = 0L
         }
-        val sustainedBlink = bothClosedNow && blinkStartMs > 0L && (now - blinkStartMs) >= blinkHoldRequired
+        val sustainedBlink = !hasTimedBlink && bothClosedNow && blinkStartMs > 0L && (now - blinkStartMs) >= blinkHoldRequired
         val tongueRawNow = mouthGapRatio in (mouthThresh * 0.65f)..(mouthThresh * 1.45f) &&
             lipThicknessRatio > 0.115f && smileProb < 0.45f
 
@@ -470,6 +495,7 @@ class FaceControlService : AccessibilityService(), LifecycleOwner {
         val hasDownSlow = GesturePrefs.getAction(this, GesturePrefs.FaceGesture.HEAD_DOWN_SLOW) != GesturePrefs.FaceAction.NONE
 
         val detected: GesturePrefs.FaceGesture? = when {
+            timedBlinkGesture != null -> timedBlinkGesture
             sustainedBlink -> GesturePrefs.FaceGesture.BLINK_BOTH
             leftOpen < 0.20f && rightOpen > 0.70f -> GesturePrefs.FaceGesture.WINK_LEFT
             rightOpen < 0.20f && leftOpen > 0.70f -> GesturePrefs.FaceGesture.WINK_RIGHT
@@ -565,7 +591,11 @@ class FaceControlService : AccessibilityService(), LifecycleOwner {
             GesturePrefs.FaceGesture.HEAD_DOWN_RIGHT -> "↘"
             GesturePrefs.FaceGesture.TILT_LEFT -> "↶"
             GesturePrefs.FaceGesture.TILT_RIGHT -> "↷"
-            GesturePrefs.FaceGesture.BLINK_BOTH -> "◉"
+            GesturePrefs.FaceGesture.BLINK_BOTH,
+            GesturePrefs.FaceGesture.BLINK_BOTH_1S,
+            GesturePrefs.FaceGesture.BLINK_BOTH_2S,
+            GesturePrefs.FaceGesture.BLINK_BOTH_3S,
+            GesturePrefs.FaceGesture.BLINK_BOTH_4S -> "◉"
             GesturePrefs.FaceGesture.WINK_LEFT -> "◐"
             GesturePrefs.FaceGesture.WINK_RIGHT -> "◑"
             GesturePrefs.FaceGesture.EYES_WIDE -> "◎"
