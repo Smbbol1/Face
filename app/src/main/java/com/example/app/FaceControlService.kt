@@ -448,6 +448,17 @@ class FaceControlService : AccessibilityService(), LifecycleOwner {
         if (lookUpOn && eyesLookingUpNow) { if (eyesLookUpStartMs == 0L) { eyesLookUpStartMs = now; eyesLookUpFired = false } } else { eyesLookUpStartMs = 0L; eyesLookUpFired = false }
         val sustainedEyesLookUp = lookUpOn && eyesLookingUpNow && !eyesLookUpFired && eyesLookUpStartMs > 0L && (now - eyesLookUpStartMs) >= lookUpReqMs
         if (sustainedEyesLookUp) eyesLookUpFired = true
+        val tongueCatOn = pilotTestActive || GesturePrefs.isCategoryEnabled(this, "tongue")
+        val tongueRawNow = tongueCatOn && mouthGapRatio in (mouthThresh * 0.65f)..(mouthThresh * 1.45f) &&
+            lipThicknessRatio > 0.115f && smileProb < 0.45f
+        val diagThresh = angleThresh * 0.78f
+        val hasUpFast = GesturePrefs.getAction(this, GesturePrefs.FaceGesture.HEAD_UP_FAST) != GesturePrefs.FaceAction.NONE
+        val hasUpSlow = GesturePrefs.getAction(this, GesturePrefs.FaceGesture.HEAD_UP_SLOW) != GesturePrefs.FaceAction.NONE
+        val hasDownFast = GesturePrefs.getAction(this, GesturePrefs.FaceGesture.HEAD_DOWN_FAST) != GesturePrefs.FaceAction.NONE
+        val hasDownSlow = GesturePrefs.getAction(this, GesturePrefs.FaceGesture.HEAD_DOWN_SLOW) != GesturePrefs.FaceAction.NONE
+        val cursorActive = GesturePrefs.isHeadCursorEnabled(this)
+        val blockHead = cursorActive || mouthIsOpenNow || bothClosedNow
+
         val detected: GesturePrefs.FaceGesture? = when {
             sustainedBlink -> GesturePrefs.FaceGesture.BLINK_BOTH
             sustainedEyesLookUp -> GesturePrefs.FaceGesture.EYES_LOOK_UP
