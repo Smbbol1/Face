@@ -49,10 +49,6 @@ class FaceControlService : AccessibilityService(), LifecycleOwner {
     private var blinkFiredInCurrentClose = false
     private var eyesLookUpStartMs = 0L
     private var eyesLookUpFired = false
-    private var lastEyeClosedSeenMs = 0L
-    private var eyesClosedState = false
-    private var lastAnnouncedSec = 0
-    private var timedBlinkFired = false
     private var tongueWasActive = false
     private var lastTongueEndMs = 0L
     private var pendingSingleTongueRunnable: Runnable? = null
@@ -436,18 +432,6 @@ class FaceControlService : AccessibilityService(), LifecycleOwner {
 
         val eyeThresh = GesturePrefs.getEyeCloseThreshold(this)
         val avgEyeOpen = (leftOpen + rightOpen) * 0.5f
-        val rawEyesClosed = if (eyesClosedState) {
-            avgEyeOpen < (eyeThresh + 0.14f) && leftOpen < (eyeThresh + 0.20f) && rightOpen < (eyeThresh + 0.20f)
-        } else {
-            avgEyeOpen < eyeThresh && leftOpen < (eyeThresh + 0.06f) && rightOpen < (eyeThresh + 0.06f)
-        }
-        if (rawEyesClosed) {
-            lastEyeClosedSeenMs = now
-            eyesClosedState = true
-        } else if (eyesClosedState && (now - lastEyeClosedSeenMs) > 220L) {
-            eyesClosedState = false
-        }
-        val avgEyeOpen = (leftOpen + rightOpen) * 0.5f
         val rawEyesClosed = if (eyesClosedState) (avgEyeOpen < 0.52f) else (avgEyeOpen < 0.40f)
         if (rawEyesClosed) { lastEyeClosedSeenMs = now; eyesClosedState = true }
         else if (eyesClosedState && (now - lastEyeClosedSeenMs) > 160L) { eyesClosedState = false }
@@ -625,9 +609,6 @@ class FaceControlService : AccessibilityService(), LifecycleOwner {
             GesturePrefs.FaceGesture.TILT_LEFT -> "↶"
             GesturePrefs.FaceGesture.TILT_RIGHT -> "↷"
             GesturePrefs.FaceGesture.BLINK_BOTH,
-            GesturePrefs.FaceGesture.BLINK_BOTH_1_5S,
-            GesturePrefs.FaceGesture.BLINK_BOTH_2_5S,
-            GesturePrefs.FaceGesture.BLINK_BOTH_3_5S,
             GesturePrefs.FaceGesture.BLINK_BOTH -> "◉"
             GesturePrefs.FaceGesture.EYES_LOOK_UP -> "▲"
             GesturePrefs.FaceGesture.WINK_LEFT -> "◐"
