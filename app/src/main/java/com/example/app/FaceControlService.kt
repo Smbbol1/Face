@@ -49,6 +49,8 @@ class FaceControlService : AccessibilityService(), LifecycleOwner {
     private var blinkFiredInCurrentClose = false
     private var eyesLookUpStartMs = 0L
     private var eyesLookUpFired = false
+    private var stablePoseStartMs = 0L
+    private var isFaceFocused = false
     private var tongueWasActive = false
     private var lastTongueEndMs = 0L
     private var pendingSingleTongueRunnable: Runnable? = null
@@ -430,6 +432,20 @@ class FaceControlService : AccessibilityService(), LifecycleOwner {
         }
         liveMouthOpen = mouthIsOpenNow
 
+        val poseQuiet = kotlin.math.abs(pitch) < 11f && kotlin.math.abs(yaw) < 13f && kotlin.math.abs(roll) < 12f && pitchSpeed < 22f
+        if (poseQuiet) {
+            if (stablePoseStartMs == 0L) stablePoseStartMs = now
+            isFaceFocused = (now - stablePoseStartMs) >= 350L
+        } else {
+            stablePoseStartMs = 0L
+            isFaceFocused = false
+        }
+        val focusBadge = if (isFaceFocused && blinkStartMs > 0L && (now - blinkStartMs) >= 400L) {
+            "${((now - blinkStartMs) / 1000L).toInt() + 1}"
+        } else if (isFaceFocused && eyesLookUpStartMs > 0L && (now - eyesLookUpStartMs) >= 400L) {
+            "${((now - eyesLookUpStartMs) / 1000L).toInt() + 1}"
+        } else "●"
+        overlayManager.updateDirection(focusBadge, isFaceFocused)
         val eyeThresh = GesturePrefs.getEyeCloseThreshold(this)
         val avgEyeOpen = (leftOpen + rightOpen) * 0.5f
         val rawEyesClosed = if (eyesClosedState) (avgEyeOpen < 0.52f) else (avgEyeOpen < 0.40f)
@@ -439,14 +455,14 @@ class FaceControlService : AccessibilityService(), LifecycleOwner {
         if (bothClosedNow) { if (blinkStartMs == 0L) { blinkStartMs = now; blinkFiredInCurrentClose = false } }
         else { blinkStartMs = 0L; blinkFiredInCurrentClose = false }
         val blinkReqMs = GesturePrefs.getBlinkBothSec(this) * 1000L
-        val sustainedBlink = bothClosedNow && !blinkFiredInCurrentClose && blinkStartMs > 0L && (now - blinkStartMs) >= blinkReqMs
+        val sustainedBlink = isFaceFocused && bothClosedNow && !blinkFiredInCurrentClose && blinkStartMs > 0L && (now - blinkStartMs) >= blinkReqMs
         if (sustainedBlink) blinkFiredInCurrentClose = true
         val lookUpReqMs = GesturePrefs.getEyesLookUpSec(this) * 1000L
         val lookUpOn = pilotTestActive || (GesturePrefs.isCategoryEnabled(this, "eyes") && GesturePrefs.getAction(this, GesturePrefs.FaceGesture.EYES_LOOK_UP) != GesturePrefs.FaceAction.NONE)
         val headSteady = kotlin.math.abs(pitch) < 8.5f && kotlin.math.abs(yaw) < 10.5f && kotlin.math.abs(roll) < 10.5f
         val eyesLookingUpNow = !bothClosedNow && headSteady && leftOpen > 0.90f && rightOpen > 0.90f
         if (lookUpOn && eyesLookingUpNow) { if (eyesLookUpStartMs == 0L) { eyesLookUpStartMs = now; eyesLookUpFired = false } } else { eyesLookUpStartMs = 0L; eyesLookUpFired = false }
-        val sustainedEyesLookUp = lookUpOn && eyesLookingUpNow && !eyesLookUpFired && eyesLookUpStartMs > 0L && (now - eyesLookUpStartMs) >= lookUpReqMs
+        val sustainedEyesLookUp = isFaceFocused && lookUpOn && eyesLookingUpNow && !eyesLookUpFired && eyesLookUpStartMs > 0L && (now - eyesLookUpStartMs) >= lookUpReqMs
         if (sustainedEyesLookUp) eyesLookUpFired = true
         val tongueCatOn = pilotTestActive || GesturePrefs.isCategoryEnabled(this, "tongue")
         val tongueRawNow = tongueCatOn && mouthGapRatio in (mouthThresh * 0.65f)..(mouthThresh * 1.45f) &&
@@ -537,7 +553,7 @@ class FaceControlService : AccessibilityService(), LifecycleOwner {
             else "Neutro"
         onLiveTelemetryListener?.invoke(mouthIsOpenNow, pitch, pitchSpeed, liveReactionMs, "$avatarPose|$liveLabel")
 
-        if (confirmedGesture != null) triggerDetectedGesture(confirmedGesture, now)
+        if (confirmedGesture != null && (isFaceFocused || pilotTestActive)) triggerDetectedGesture(confirmedGesture, now)
     }
 
     private fun playEyeTickFeedback(halfStep: Int) {

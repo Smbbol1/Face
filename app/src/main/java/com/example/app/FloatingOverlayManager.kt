@@ -86,7 +86,7 @@ class FloatingOverlayManager(private val context: Context) {
             WindowManager.LayoutParams.TYPE_PHONE
         }
 
-        val sizePx = (74 * context.resources.displayMetrics.density).toInt()
+        val sizePx = (30 * context.resources.displayMetrics.density).toInt()
         params = WindowManager.LayoutParams(
             sizePx, sizePx, type,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
@@ -377,34 +377,17 @@ class FloatingOverlayManager(private val context: Context) {
     }
 
     private class FaceIndicatorView(context: Context) : View(context) {
-        private var arrowText = "●"
-        private var isTriggered = false
+        private var arrowText = "◎"
+        private var isFocused = false
         private var isPaused = false
 
-        private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.FILL
-            color = Color.argb(135, 15, 23, 42)
-        }
-        private val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            strokeWidth = 6f
-            color = Color.argb(190, 0, 229, 255)
-        }
-        private val facePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            strokeWidth = 4f
-            color = Color.argb(170, 248, 250, 252)
-        }
-        private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            textAlign = Paint.Align.CENTER
-            textSize = 44f
-            isFakeBoldText = true
-            color = Color.parseColor("#00E5FF")
-        }
+        private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+        private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 4.5f }
+        private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; isFakeBoldText = true }
 
         fun setDirection(arrow: String, triggered: Boolean, paused: Boolean) {
-            arrowText = arrow
-            isTriggered = triggered
+            arrowText = if (arrow == "●") (if (triggered) "◉" else "◎") else arrow
+            isFocused = triggered
             isPaused = paused
             invalidate()
         }
@@ -413,24 +396,18 @@ class FloatingOverlayManager(private val context: Context) {
             super.onDraw(canvas)
             val cx = width / 2f
             val cy = height / 2f
-            val r = (width / 2f) - 8f
-
-            ringPaint.color = when {
-                isPaused -> Color.argb(190, 239, 68, 68)
-                isTriggered -> Color.argb(235, 16, 185, 129)
-                else -> Color.argb(180, 0, 229, 255)
+            val r = (width / 2f) - 3f
+            fillPaint.color = when {
+                isPaused -> Color.parseColor("#EF4444")
+                isFocused -> Color.parseColor("#00E676")
+                else -> Color.parseColor("#2563EB")
             }
-            textPaint.color = ringPaint.color
-
-            canvas.drawCircle(cx, cy, r, bgPaint)
-            canvas.drawCircle(cx, cy, r, ringPaint)
-
-            val faceRect = RectF(cx - r * 0.48f, cy - r * 0.56f, cx + r * 0.48f, cy + r * 0.56f)
-            canvas.drawRoundRect(faceRect, r * 0.4f, r * 0.4f, facePaint)
-            canvas.drawCircle(cx - r * 0.18f, cy - r * 0.14f, 4f, facePaint)
-            canvas.drawCircle(cx + r * 0.18f, cy - r * 0.14f, 4f, facePaint)
-
-            val yPos = cy + r * 0.36f
+            borderPaint.color = if (isFocused) Color.WHITE else Color.parseColor("#93C5FD")
+            textPaint.color = if (isFocused) Color.parseColor("#052E16") else Color.WHITE
+            textPaint.textSize = width * 0.52f
+            canvas.drawCircle(cx, cy, r, fillPaint)
+            canvas.drawCircle(cx, cy, r, borderPaint)
+            val yPos = cy - ((textPaint.descent() + textPaint.ascent()) / 2f)
             canvas.drawText(arrowText, cx, yPos, textPaint)
         }
     }
