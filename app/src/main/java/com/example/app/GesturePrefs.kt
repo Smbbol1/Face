@@ -25,6 +25,7 @@ object GesturePrefs {
         TILT_LEFT("gesture_tilt_left", "Cabeza: Inclinar Izquierda", FaceAction.SHORT_LEFT),
         TILT_RIGHT("gesture_tilt_right", "Cabeza: Inclinar Derecha", FaceAction.SHORT_RIGHT),
         BLINK_BOTH("gesture_blink_both", "Ojos: Parpadeo Sostenido (Ambos)", FaceAction.NONE),
+        EYES_LOOK_UP("gesture_eyes_look_up", "Ojos: Mirando Arriba (Seleccionar)", FaceAction.CLICK_AT_CURSOR),
         BLINK_BOTH_1_5S("gesture_blink_both_1_5s", "Ojos: Parpadeo Sostenido 1.5 Seg (Ambos)", FaceAction.NONE),
         BLINK_BOTH_2_5S("gesture_blink_both_2_5s", "Ojos: Parpadeo Sostenido 2.5 Seg (Ambos)", FaceAction.NONE),
         BLINK_BOTH_3_5S("gesture_blink_both_3_5s", "Ojos: Parpadeo Sostenido 3.5 Seg (Ambos)", FaceAction.NONE),
@@ -179,6 +180,23 @@ object GesturePrefs {
         ctx.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE).edit()
             .putFloat("eye_close_threshold", prob)
             .apply()
+    }
+
+    fun isCategoryEnabled(ctx: Context, catKey: String): Boolean =
+        ctx.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE).getBoolean("cat_enabled_$catKey", true)
+
+    fun setCategoryEnabled(ctx: Context, catKey: String, enabled: Boolean) {
+        ctx.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE).edit().putBoolean("cat_enabled_$catKey", enabled).apply()
+    }
+
+    fun getCategoryForGesture(g: FaceGesture): String = when (g) {
+        FaceGesture.HEAD_UP, FaceGesture.HEAD_DOWN, FaceGesture.HEAD_LEFT, FaceGesture.HEAD_RIGHT -> "head_basic"
+        FaceGesture.HEAD_UP_SLOW, FaceGesture.HEAD_UP_FAST, FaceGesture.HEAD_DOWN_SLOW, FaceGesture.HEAD_DOWN_FAST -> "head_speed"
+        FaceGesture.TILT_LEFT, FaceGesture.TILT_RIGHT, FaceGesture.HEAD_UP_LEFT, FaceGesture.HEAD_UP_RIGHT, FaceGesture.HEAD_DOWN_LEFT, FaceGesture.HEAD_DOWN_RIGHT -> "head_diag_tilt"
+        FaceGesture.BLINK_BOTH, FaceGesture.EYES_LOOK_UP, FaceGesture.WINK_LEFT, FaceGesture.WINK_RIGHT, FaceGesture.EYES_WIDE -> "eyes"
+        FaceGesture.SMILE, FaceGesture.BIG_SMILE -> "smile"
+        FaceGesture.MOUTH_OPEN, FaceGesture.MOUTH_WIDE_OPEN, FaceGesture.LIPS_PRESSED -> "mouth"
+        FaceGesture.TONGUE_OUT, FaceGesture.TONGUE_DOUBLE -> "tongue"
     }
 
     fun getDoubleGestureWindowMs(ctx: Context): Long =

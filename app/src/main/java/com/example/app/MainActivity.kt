@@ -689,78 +689,65 @@ class MainActivity : AppCompatActivity() {
         fun refreshRowHighlights() {
             val activeList = mutableListOf<String>()
             GesturePrefs.FaceGesture.values().forEach { g ->
+                val catOn = GesturePrefs.isCategoryEnabled(this@MainActivity, GesturePrefs.getCategoryForGesture(g))
                 val act = GesturePrefs.getAction(this@MainActivity, g)
                 val isOn = act != GesturePrefs.FaceAction.NONE
                 gestureTitles[g]?.apply {
-                    text = if (isOn) "🟢 ${g.label}" else "⚪ ${g.label}"
-                    setTextColor(if (isOn) Color.parseColor("#34D399") else Color.parseColor("#94A3B8"))
+                    text = if (isOn && catOn) "🟢 ${g.label}" else if (isOn) "⏸️ ${g.label} (OFF)" else "⚪ ${g.label}"
+                    setTextColor(if (isOn && catOn) Color.parseColor("#34D399") else Color.parseColor("#94A3B8"))
+                    alpha = if (catOn) 1.0f else 0.55f
                 }
-                gestureSpinners[g]?.setBackgroundColor(
-                    if (isOn) Color.parseColor("#1E3A5F") else Color.parseColor("#1E293B")
-                )
-                if (isOn) activeList.add("${g.label} → ${act.label}")
+                gestureSpinners[g]?.apply {
+                    setBackgroundColor(if (isOn && catOn) Color.parseColor("#1E3A5F") else Color.parseColor("#1E293B"))
+                    alpha = if (catOn) 1.0f else 0.55f
+                }
+                if (isOn && catOn) activeList.add("${g.label} → ${act.label}")
             }
-            tvActiveSummary.text = if (activeList.isEmpty()) {
-                "Gestos activos (0): Ninguno configurado todavía"
-            } else {
-                "Gestos activos (${activeList.size}):\n" + activeList.joinToString("\n")
-            }
+            tvActiveSummary.text = if (activeList.isEmpty()) "Gestos activos (0)" else "Gestos activos (${activeList.size}):\n" + activeList.joinToString("\n")
         }
 
         val categories = listOf(
-            "🧭 1. CABEZA: DIRECCIÓN BÁSICA" to listOf(
-                GesturePrefs.FaceGesture.HEAD_UP,
-                GesturePrefs.FaceGesture.HEAD_DOWN,
-                GesturePrefs.FaceGesture.HEAD_LEFT,
-                GesturePrefs.FaceGesture.HEAD_RIGHT
-            ),
-            "⚡ 2. CABEZA: VELOCIDAD (LENTO / RÁPIDO)" to listOf(
-                GesturePrefs.FaceGesture.HEAD_UP_SLOW,
-                GesturePrefs.FaceGesture.HEAD_UP_FAST,
-                GesturePrefs.FaceGesture.HEAD_DOWN_SLOW,
-                GesturePrefs.FaceGesture.HEAD_DOWN_FAST
-            ),
-            "📐 3. CABEZA: DIAGONALES E INCLINACIÓN" to listOf(
-                GesturePrefs.FaceGesture.TILT_LEFT,
-                GesturePrefs.FaceGesture.TILT_RIGHT,
-                GesturePrefs.FaceGesture.HEAD_UP_LEFT,
-                GesturePrefs.FaceGesture.HEAD_UP_RIGHT,
-                GesturePrefs.FaceGesture.HEAD_DOWN_LEFT,
-                GesturePrefs.FaceGesture.HEAD_DOWN_RIGHT
-            ),
-            "👁️ 4. OJOS Y SONRISA" to listOf(
-                GesturePrefs.FaceGesture.BLINK_BOTH,
-                GesturePrefs.FaceGesture.BLINK_BOTH_1_5S,
-                GesturePrefs.FaceGesture.BLINK_BOTH_2_5S,
-                GesturePrefs.FaceGesture.BLINK_BOTH_3_5S,
-                GesturePrefs.FaceGesture.WINK_LEFT,
-                GesturePrefs.FaceGesture.WINK_RIGHT,
-                GesturePrefs.FaceGesture.EYES_WIDE,
-                GesturePrefs.FaceGesture.SMILE,
-                GesturePrefs.FaceGesture.BIG_SMILE
-            ),
-            "👄 5. BOCA Y LENGUA" to listOf(
-                GesturePrefs.FaceGesture.MOUTH_OPEN,
-                GesturePrefs.FaceGesture.MOUTH_WIDE_OPEN,
-                GesturePrefs.FaceGesture.LIPS_PRESSED,
-                GesturePrefs.FaceGesture.TONGUE_OUT,
-                GesturePrefs.FaceGesture.TONGUE_DOUBLE
-            )
+            Triple("head_basic", "🧭 1. CABEZA: DIRECCIÓN BÁSICA", listOf(GesturePrefs.FaceGesture.HEAD_UP, GesturePrefs.FaceGesture.HEAD_DOWN, GesturePrefs.FaceGesture.HEAD_LEFT, GesturePrefs.FaceGesture.HEAD_RIGHT)),
+            Triple("head_speed", "⚡ 2. CABEZA: VELOCIDAD (LENTO / RÁPIDO)", listOf(GesturePrefs.FaceGesture.HEAD_UP_SLOW, GesturePrefs.FaceGesture.HEAD_UP_FAST, GesturePrefs.FaceGesture.HEAD_DOWN_SLOW, GesturePrefs.FaceGesture.HEAD_DOWN_FAST)),
+            Triple("head_diag_tilt", "📐 3. CABEZA: DIAGONALES E INCLINACIÓN", listOf(GesturePrefs.FaceGesture.TILT_LEFT, GesturePrefs.FaceGesture.TILT_RIGHT, GesturePrefs.FaceGesture.HEAD_UP_LEFT, GesturePrefs.FaceGesture.HEAD_UP_RIGHT, GesturePrefs.FaceGesture.HEAD_DOWN_LEFT, GesturePrefs.FaceGesture.HEAD_DOWN_RIGHT)),
+            Triple("eyes", "👁️ 4. OJOS", listOf(GesturePrefs.FaceGesture.BLINK_BOTH, GesturePrefs.FaceGesture.EYES_LOOK_UP, GesturePrefs.FaceGesture.WINK_LEFT, GesturePrefs.FaceGesture.WINK_RIGHT, GesturePrefs.FaceGesture.EYES_WIDE)),
+            Triple("smile", "😊 5. SONRISA", listOf(GesturePrefs.FaceGesture.SMILE, GesturePrefs.FaceGesture.BIG_SMILE)),
+            Triple("mouth", "👄 6. BOCA", listOf(GesturePrefs.FaceGesture.MOUTH_OPEN, GesturePrefs.FaceGesture.MOUTH_WIDE_OPEN, GesturePrefs.FaceGesture.LIPS_PRESSED)),
+            Triple("tongue", "👅 7. LENGUA", listOf(GesturePrefs.FaceGesture.TONGUE_OUT, GesturePrefs.FaceGesture.TONGUE_DOUBLE))
         )
-        categories.forEach { (catTitle, gesturesInCat) ->
+        categories.forEach { (catKey, catTitle, gesturesInCat) ->
+            val headerRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                setBackgroundColor(Color.parseColor("#0F172A"))
+                setPadding((10 * dp).toInt(), (8 * dp).toInt(), (10 * dp).toInt(), (8 * dp).toInt())
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = (14 * dp).toInt() }
+            }
             val catHeader = TextView(this).apply {
                 text = catTitle
                 setTextColor(Color.parseColor("#38BDF8"))
-                setBackgroundColor(Color.parseColor("#0F172A"))
-                textSize = 13.5f
-                setPadding((10 * dp).toInt(), (10 * dp).toInt(), (10 * dp).toInt(), (8 * dp).toInt())
-                val lp = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { topMargin = (14 * dp).toInt() }
-                layoutParams = lp
+                textSize = 13f
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             }
-            container.addView(catHeader)
+            val catToggle = androidx.appcompat.widget.SwitchCompat(this).apply {
+                val initOn = GesturePrefs.isCategoryEnabled(this@MainActivity, catKey)
+                isChecked = initOn
+                text = if (initOn) "ON" else "OFF"
+                textSize = 11.5f
+                setPadding((8 * dp).toInt(), (2 * dp).toInt(), (8 * dp).toInt(), (2 * dp).toInt())
+                setTextColor(if (initOn) Color.parseColor("#0F172A") else Color.parseColor("#94A3B8"))
+                setBackgroundColor(if (initOn) Color.parseColor("#10B981") else Color.parseColor("#1E293B"))
+                setOnCheckedChangeListener { _, isChecked ->
+                    GesturePrefs.setCategoryEnabled(this@MainActivity, catKey, isChecked)
+                    text = if (isChecked) "ON" else "OFF"
+                    setTextColor(if (isChecked) Color.parseColor("#0F172A") else Color.parseColor("#94A3B8"))
+                    setBackgroundColor(if (isChecked) Color.parseColor("#10B981") else Color.parseColor("#1E293B"))
+                    refreshRowHighlights()
+                }
+            }
+            headerRow.addView(catHeader)
+            headerRow.addView(catToggle)
+            container.addView(headerRow)
 
             gesturesInCat.forEach { gesture ->
                 val title = TextView(this).apply {
