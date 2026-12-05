@@ -2,8 +2,13 @@ package com.example.app
 
 import android.Manifest
 import android.accessibilityservice.AccessibilityService
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
 import android.os.Handler
 import android.os.Looper
 import android.view.accessibility.AccessibilityEvent
@@ -24,9 +29,22 @@ import com.google.mlkit.vision.face.FaceDetectorOptions
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
-class FaceControlService : AccessibilityService(), LifecycleOwner {
+class FaceControlService : AccessibilityService(), LifecycleOwner, SensorEventListener {
 
     private lateinit var lifecycleRegistry: LifecycleRegistry
+    private var sensorManager: SensorManager? = null
+    private var accelRegistered = false
+    private var gyroRegistered = false
+    private var accelBasePitch = 0f
+    private var accelBaseRoll = 0f
+    private var accelCalibrated = false
+    private var accelArmed = true
+    private var gyroBasePitch = 0f
+    private var gyroBaseRoll = 0f
+    private var gyroBaseYaw = 0f
+    private var gyroCalibrated = false
+    private var gyroArmed = true
+    private var lastMotionStatus = "Sensores inactivos"
     private lateinit var cameraExecutor: ExecutorService
     private lateinit var overlayManager: FloatingOverlayManager
     private var cameraProvider: ProcessCameraProvider? = null
@@ -113,12 +131,14 @@ class FaceControlService : AccessibilityService(), LifecycleOwner {
             override fun onReceive(ctx: android.content.Context?, intent: android.content.Intent?) {
                 if (intent?.action == android.content.Intent.ACTION_SCREEN_OFF) {
                     stopCameraAnalysis()
+                    stopMotionSensors()
                     lastCameraStatus = "Camara apagada (pantalla bloqueada)"
                 }
             }
         }
         screenOffReceiver = rx
         registerReceiver(rx, android.content.IntentFilter(android.content.Intent.ACTION_SCREEN_OFF))
+        sensorManager = getSystemService(Context.SENSOR_SERVICE) as? SensorManager
     }
 
     override fun onServiceConnected() {
@@ -151,6 +171,18 @@ class FaceControlService : AccessibilityService(), LifecycleOwner {
         }
     }
 
+    fun refreshActiveModules() {
+        val globalOn = GesturePrefs.isControlEnabled(this) && !overlayManager.isPausedByUser
+        if (!globalOn || (!isInTargetApp && !pilotTestActive)) {
+            stopCameraAnalysis()
+            stopMotionSensors()
+            return
+        }
+        val faceOn = pilotTestActive || GesturePrefs.isModuleEnabled(this, "face")
+        if (faceOn) startFrontCameraAnalysis() else stopCameraAnalysis()
+        if (isInTargetApp) syncMotionSensors() else stopMotionSensors()
+    }
+
     fun activateForTargetApp() {
         isInTargetApp = true
         wasInTargetApp = true
@@ -159,7 +191,7 @@ class FaceControlService : AccessibilityService(), LifecycleOwner {
         overlayManager.show()
         if (GesturePrefs.isCursorMode(this)) overlayManager.showCursor()
         overlayManager.updateDirection("●", false)
-        startFrontCameraAnalysis()
+        refreshActiveModules()
     }
 
     fun applyEnabledState(enabled: Boolean) {
@@ -168,10 +200,11 @@ class FaceControlService : AccessibilityService(), LifecycleOwner {
             overlayManager.show()
             if (GesturePrefs.isCursorMode(this)) overlayManager.showCursor()
             overlayManager.updateDirection("●", false)
-            startFrontCameraAnalysis()
+            refreshActiveModules()
         } else {
             overlayManager.hide()
             stopCameraAnalysis()
+            stopMotionSensors()
         }
     }
 
@@ -190,11 +223,12 @@ class FaceControlService : AccessibilityService(), LifecycleOwner {
             overlayManager.isPausedByUser = false
             overlayManager.show()
             overlayManager.updateDirection("●", false)
-            startFrontCameraAnalysis()
+            refreshActiveModules()
         } else {
             overlayManager.isPausedByUser = true
             overlayManager.updateDirection("II", false)
             stopCameraAnalysis()
+            stopMotionSensors()
         }
     }
 
@@ -218,16 +252,18 @@ class FaceControlService : AccessibilityService(), LifecycleOwner {
                 if (enabled) {
                     if (GesturePrefs.isCursorMode(this)) overlayManager.showCursor()
                     overlayManager.updateDirection("●", false)
-                    startFrontCameraAnalysis()
+                    refreshActiveModules()
                 } else {
                     overlayManager.hideCursor()
                     overlayManager.updateDirection("II", false)
                     stopCameraAnalysis()
+                    stopMotionSensors()
                 }
             } else {
                 lastPromptedPkg = ""
                 overlayManager.hide()
                 stopCameraAnalysis()
+                stopMotionSensors()
                 if (wasInTargetApp) {
                     wasInTargetApp = false
                     MainActivity.instance?.finishAndRemoveTask()
@@ -251,7 +287,7 @@ class FaceControlService : AccessibilityService(), LifecycleOwner {
 
     private fun startFrontCameraAnalysis() {
         if (isCameraRunning || (!isInTargetApp && !pilotTestActive)) return
-        if (!pilotTestActive && !GesturePrefs.isControlEnabled(this)) return
+        if (!pilotTestActive && (!GesturePrefs.isControlEnabled(this) || !GesturePrefs.isModuleEnabled(this, "face"))) return
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) return
         isCameraRunning = true
         val providerFuture = ProcessCameraProvider.getInstance(this)
@@ -577,7 +613,14 @@ class FaceControlService : AccessibilityService(), LifecycleOwner {
     }
 
     private fun triggerDetectedGesture(detected: GesturePrefs.FaceGesture, now: Long) {
-        if (!pilotTestActive && !GesturePrefs.isCategoryEnabled(this, GesturePrefs.getCategoryForGesture(detected))) return
+        val cat = GesturePrefs.getCategoryForGesture(detected)
+        val mod = when (cat) {
+            "accel" -> "accel"
+            "gyro" -> "gyro"
+            else -> "face"
+        }
+        if (!pilotTestActive && !GesturePrefs.isModuleEnabled(this, mod)) return
+        if (!pilotTestActive && mod == "face" && !GesturePrefs.isCategoryEnabled(this, cat)) return
         if (now - lastTriggerTime < GesturePrefs.getCooldownMs(this)) return
         val action = GesturePrefs.getAction(this, detected)
         if (!pilotTestActive && action == GesturePrefs.FaceAction.NONE) return
@@ -609,6 +652,11 @@ class FaceControlService : AccessibilityService(), LifecycleOwner {
             GesturePrefs.FaceGesture.MOUTH_WIDE_OPEN -> "◯"
             GesturePrefs.FaceGesture.LIPS_PRESSED -> "―"
             GesturePrefs.FaceGesture.TONGUE_OUT, GesturePrefs.FaceGesture.TONGUE_DOUBLE -> "👅"
+            GesturePrefs.FaceGesture.ACCEL_TILT_FORWARD, GesturePrefs.FaceGesture.GYRO_PITCH_UP -> "▲"
+            GesturePrefs.FaceGesture.ACCEL_TILT_BACKWARD, GesturePrefs.FaceGesture.GYRO_PITCH_DOWN -> "▼"
+            GesturePrefs.FaceGesture.ACCEL_TILT_LEFT, GesturePrefs.FaceGesture.GYRO_ROLL_LEFT, GesturePrefs.FaceGesture.GYRO_TWIST_LEFT -> "◀"
+            GesturePrefs.FaceGesture.ACCEL_TILT_RIGHT, GesturePrefs.FaceGesture.GYRO_ROLL_RIGHT, GesturePrefs.FaceGesture.GYRO_TWIST_RIGHT -> "▶"
+            GesturePrefs.FaceGesture.ACCEL_SHAKE -> "⚡"
         }
         overlayManager.updateDirection(arrow, true)
         uiHandler.postDelayed({ overlayManager.updateDirection("●", false) }, 650L)
@@ -654,12 +702,147 @@ class FaceControlService : AccessibilityService(), LifecycleOwner {
 
     override fun onInterrupt() = Unit
 
+    fun recalibrateMotionSensors() {
+        accelCalibrated = false
+        gyroCalibrated = false
+        accelArmed = true
+        gyroArmed = true
+    }
+
+    private fun syncMotionSensors() {
+        val sm = sensorManager ?: return
+        val wantAccel = GesturePrefs.isModuleEnabled(this, "accel")
+        val wantGyro = GesturePrefs.isModuleEnabled(this, "gyro")
+
+        if (wantAccel && !accelRegistered) {
+            val s = sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+            if (s != null) {
+                accelCalibrated = false
+                accelArmed = true
+                accelRegistered = sm.registerListener(this, s, SensorManager.SENSOR_DELAY_UI)
+            }
+        } else if (!wantAccel && accelRegistered) {
+            sm.unregisterListener(this, sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER))
+            accelRegistered = false
+        }
+
+        if (wantGyro && !gyroRegistered) {
+            val s = sm.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
+            if (s != null) {
+                gyroCalibrated = false
+                gyroArmed = true
+                gyroRegistered = sm.registerListener(this, s, SensorManager.SENSOR_DELAY_UI)
+            }
+        } else if (!wantGyro && gyroRegistered) {
+            sm.unregisterListener(this, sm.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR))
+            gyroRegistered = false
+        }
+        lastMotionStatus = "Accel=$accelRegistered | Gyro=$gyroRegistered"
+    }
+
+    private fun stopMotionSensors() {
+        if (accelRegistered || gyroRegistered) {
+            try { sensorManager?.unregisterListener(this) } catch (_: Exception) {}
+        }
+        accelRegistered = false
+        gyroRegistered = false
+        lastMotionStatus = "Sensores apagados"
+    }
+
+    override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+
+    override fun onSensorChanged(event: SensorEvent?) {
+        val ev = event ?: return
+        if (!isInTargetApp || !GesturePrefs.isControlEnabled(this) || overlayManager.isPausedByUser) return
+        val now = System.currentTimeMillis()
+
+        if (ev.sensor.type == Sensor.TYPE_ACCELEROMETER && GesturePrefs.isModuleEnabled(this, "accel")) {
+            val ax = ev.values[0]
+            val ay = ev.values[1]
+            val az = ev.values[2]
+            val mag = kotlin.math.sqrt((ax * ax + ay * ay + az * az).toDouble()).toFloat().coerceAtLeast(0.1f)
+            val pitchDeg = Math.toDegrees(kotlin.math.asin((az / mag).coerceIn(-1f, 1f).toDouble())).toFloat()
+            val rollDeg = Math.toDegrees(kotlin.math.asin((ax / mag).coerceIn(-1f, 1f).toDouble())).toFloat()
+
+            if (!accelCalibrated) {
+                accelBasePitch = pitchDeg
+                accelBaseRoll = rollDeg
+                accelCalibrated = true
+                return
+            }
+            val dPitch = pitchDeg - accelBasePitch
+            val dRoll = rollDeg - accelBaseRoll
+            val thresh = GesturePrefs.getAccelAngleThreshold(this)
+            val linearShake = kotlin.math.abs(mag - SensorManager.GRAVITY_EARTH)
+
+            if (kotlin.math.abs(dPitch) < thresh * 0.45f && kotlin.math.abs(dRoll) < thresh * 0.45f) {
+                accelArmed = true
+            }
+            if (!accelArmed) return
+
+            val g: GesturePrefs.FaceGesture? = when {
+                linearShake > 6.8f && GesturePrefs.getAction(this, GesturePrefs.FaceGesture.ACCEL_SHAKE) != GesturePrefs.FaceAction.NONE -> GesturePrefs.FaceGesture.ACCEL_SHAKE
+                dPitch > thresh -> GesturePrefs.FaceGesture.ACCEL_TILT_FORWARD
+                dPitch < -thresh -> GesturePrefs.FaceGesture.ACCEL_TILT_BACKWARD
+                dRoll > thresh -> GesturePrefs.FaceGesture.ACCEL_TILT_LEFT
+                dRoll < -thresh -> GesturePrefs.FaceGesture.ACCEL_TILT_RIGHT
+                else -> null
+            }
+            if (g != null && GesturePrefs.getAction(this, g) != GesturePrefs.FaceAction.NONE) {
+                accelArmed = false
+                triggerDetectedGesture(g, now)
+            }
+        } else if (ev.sensor.type == Sensor.TYPE_ROTATION_VECTOR && GesturePrefs.isModuleEnabled(this, "gyro")) {
+            val rotMat = FloatArray(9)
+            val orient = FloatArray(3)
+            SensorManager.getRotationMatrixFromVector(rotMat, ev.values)
+            SensorManager.getOrientation(rotMat, orient)
+            val yawDeg = Math.toDegrees(orient[0].toDouble()).toFloat()
+            val pitchDeg = Math.toDegrees(orient[1].toDouble()).toFloat()
+            val rollDeg = Math.toDegrees(orient[2].toDouble()).toFloat()
+
+            if (!gyroCalibrated) {
+                gyroBaseYaw = yawDeg
+                gyroBasePitch = pitchDeg
+                gyroBaseRoll = rollDeg
+                gyroCalibrated = true
+                return
+            }
+            var dYaw = yawDeg - gyroBaseYaw
+            if (dYaw > 180f) dYaw -= 360f
+            if (dYaw < -180f) dYaw += 360f
+            val dPitch = pitchDeg - gyroBasePitch
+            val dRoll = rollDeg - gyroBaseRoll
+            val thresh = GesturePrefs.getGyroAngleThreshold(this)
+
+            if (kotlin.math.abs(dPitch) < thresh * 0.45f && kotlin.math.abs(dRoll) < thresh * 0.45f && kotlin.math.abs(dYaw) < (thresh + 8f) * 0.45f) {
+                gyroArmed = true
+            }
+            if (!gyroArmed) return
+
+            val g: GesturePrefs.FaceGesture? = when {
+                dPitch < -thresh -> GesturePrefs.FaceGesture.GYRO_PITCH_UP
+                dPitch > thresh -> GesturePrefs.FaceGesture.GYRO_PITCH_DOWN
+                dRoll < -thresh -> GesturePrefs.FaceGesture.GYRO_ROLL_LEFT
+                dRoll > thresh -> GesturePrefs.FaceGesture.GYRO_ROLL_RIGHT
+                dYaw < -(thresh + 8f) -> GesturePrefs.FaceGesture.GYRO_TWIST_LEFT
+                dYaw > (thresh + 8f) -> GesturePrefs.FaceGesture.GYRO_TWIST_RIGHT
+                else -> null
+            }
+            if (g != null && GesturePrefs.getAction(this, g) != GesturePrefs.FaceAction.NONE) {
+                gyroArmed = false
+                triggerDetectedGesture(g, now)
+            }
+        }
+    }
+
     override fun onDestroy() {
         instance = null
         isRunning = false
         screenOffReceiver?.let { try { unregisterReceiver(it) } catch (_: Exception) {} }
         screenOffReceiver = null
         stopCameraAnalysis()
+        stopMotionSensors()
         overlayManager.hide()
         lifecycleRegistry.currentState = Lifecycle.State.DESTROYED
         cameraExecutor.shutdown()

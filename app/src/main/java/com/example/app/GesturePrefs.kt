@@ -35,7 +35,18 @@ object GesturePrefs {
         MOUTH_WIDE_OPEN("gesture_mouth_wide_open", "Boca: Abrir Boca Grande", FaceAction.NONE),
         LIPS_PRESSED("gesture_lips_pressed", "Boca: Comprimir / Fruncir Labios", FaceAction.NONE),
         TONGUE_OUT("gesture_tongue_out", "Lengua: Sacar Lengua (1 Vez)", FaceAction.NONE),
-        TONGUE_DOUBLE("gesture_tongue_double", "Lengua: Sacar Lengua (2 Veces Seguidas)", FaceAction.NONE)
+        TONGUE_DOUBLE("gesture_tongue_double", "Lengua: Sacar Lengua (2 Veces Seguidas)", FaceAction.NONE),
+        ACCEL_TILT_FORWARD("gesture_accel_forward", "Acelerómetro: Inclinar Teléfono Adelante", FaceAction.NONE),
+        ACCEL_TILT_BACKWARD("gesture_accel_backward", "Acelerómetro: Inclinar Teléfono Atrás", FaceAction.NONE),
+        ACCEL_TILT_LEFT("gesture_accel_left", "Acelerómetro: Inclinar Teléfono Izquierda", FaceAction.NONE),
+        ACCEL_TILT_RIGHT("gesture_accel_right", "Acelerómetro: Inclinar Teléfono Derecha", FaceAction.NONE),
+        ACCEL_SHAKE("gesture_accel_shake", "Acelerómetro: Sacudida Rápida", FaceAction.NONE),
+        GYRO_PITCH_UP("gesture_gyro_pitch_up", "Giroscopio: Cabeceo Arriba (Precisión)", FaceAction.NONE),
+        GYRO_PITCH_DOWN("gesture_gyro_pitch_down", "Giroscopio: Cabeceo Abajo (Precisión)", FaceAction.NONE),
+        GYRO_ROLL_LEFT("gesture_gyro_roll_left", "Giroscopio: Volteo Lateral Izquierda", FaceAction.NONE),
+        GYRO_ROLL_RIGHT("gesture_gyro_roll_right", "Giroscopio: Volteo Lateral Derecha", FaceAction.NONE),
+        GYRO_TWIST_LEFT("gesture_gyro_twist_left", "Giroscopio: Giro Muñeca Izquierda", FaceAction.NONE),
+        GYRO_TWIST_RIGHT("gesture_gyro_twist_right", "Giroscopio: Giro Muñeca Derecha", FaceAction.NONE)
     }
 
     enum class FaceAction(val id: String, val label: String) {
@@ -194,6 +205,31 @@ object GesturePrefs {
         FaceGesture.SMILE, FaceGesture.BIG_SMILE -> "smile"
         FaceGesture.MOUTH_OPEN, FaceGesture.MOUTH_WIDE_OPEN, FaceGesture.LIPS_PRESSED -> "mouth"
         FaceGesture.TONGUE_OUT, FaceGesture.TONGUE_DOUBLE -> "tongue"
+        FaceGesture.ACCEL_TILT_FORWARD, FaceGesture.ACCEL_TILT_BACKWARD, FaceGesture.ACCEL_TILT_LEFT, FaceGesture.ACCEL_TILT_RIGHT, FaceGesture.ACCEL_SHAKE -> "accel"
+        FaceGesture.GYRO_PITCH_UP, FaceGesture.GYRO_PITCH_DOWN, FaceGesture.GYRO_ROLL_LEFT, FaceGesture.GYRO_ROLL_RIGHT, FaceGesture.GYRO_TWIST_LEFT, FaceGesture.GYRO_TWIST_RIGHT -> "gyro"
+    }
+
+    fun isModuleEnabled(ctx: Context, modKey: String): Boolean {
+        val defaultOn = (modKey == "face")
+        return ctx.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE).getBoolean("module_enabled_$modKey", defaultOn)
+    }
+
+    fun setModuleEnabled(ctx: Context, modKey: String, enabled: Boolean) {
+        ctx.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE).edit().putBoolean("module_enabled_$modKey", enabled).apply()
+    }
+
+    fun getAccelAngleThreshold(ctx: Context): Float =
+        ctx.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE).getFloat("accel_angle_deg", 22f)
+
+    fun setAccelAngleThreshold(ctx: Context, deg: Float) {
+        ctx.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE).edit().putFloat("accel_angle_deg", deg).apply()
+    }
+
+    fun getGyroAngleThreshold(ctx: Context): Float =
+        ctx.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE).getFloat("gyro_angle_deg", 20f)
+
+    fun setGyroAngleThreshold(ctx: Context, deg: Float) {
+        ctx.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE).edit().putFloat("gyro_angle_deg", deg).apply()
     }
 
     fun getBlinkBothSec(ctx: Context): Int =

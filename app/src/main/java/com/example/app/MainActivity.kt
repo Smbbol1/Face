@@ -686,10 +686,28 @@ class MainActivity : AppCompatActivity() {
         }
         container.addView(tvActiveSummary)
 
+        fun styleMasterPill(btn: androidx.appcompat.widget.SwitchCompat, on: Boolean) {
+            btn.text = if (on) "ON" else "OFF"
+            btn.setTextColor(if (on) Color.parseColor("#062E22") else Color.parseColor("#CBD5E1"))
+            btn.background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+                cornerRadius = 999f
+                setColor(if (on) Color.parseColor("#10B981") else Color.parseColor("#1E293B"))
+                setStroke((1.5f * dp).toInt(), if (on) Color.parseColor("#34D399") else Color.parseColor("#475569"))
+            }
+        }
+
         fun refreshRowHighlights() {
             val activeList = mutableListOf<String>()
             GesturePrefs.FaceGesture.values().forEach { g ->
-                val catOn = GesturePrefs.isCategoryEnabled(this@MainActivity, GesturePrefs.getCategoryForGesture(g))
+                val cat = GesturePrefs.getCategoryForGesture(g)
+                val mod = when (cat) {
+                    "accel" -> "accel"
+                    "gyro" -> "gyro"
+                    else -> "face"
+                }
+                val modOn = GesturePrefs.isModuleEnabled(this@MainActivity, mod)
+                val catOn = modOn && (mod != "face" || GesturePrefs.isCategoryEnabled(this@MainActivity, cat))
                 val act = GesturePrefs.getAction(this@MainActivity, g)
                 val isOn = act != GesturePrefs.FaceAction.NONE
                 gestureTitles[g]?.apply {
@@ -705,7 +723,114 @@ class MainActivity : AppCompatActivity() {
             }
             tvActiveSummary.text = if (activeList.isEmpty()) "Gestos activos (0)" else "Gestos activos (${activeList.size}):\n" + activeList.joinToString("\n")
         }
+        fun addGestureRowTo(target: LinearLayout, gesture: GesturePrefs.FaceGesture) {
+            val title = TextView(this).apply {
+                text = "⚪ ${gesture.label}"
+                setTextColor(Color.parseColor("#94A3B8"))
+                textSize = 13.5f
+                setPadding((4 * dp).toInt(), (10 * dp).toInt(), 0, (4 * dp).toInt())
+            }
+            val spinner = Spinner(this).apply {
+                setBackgroundColor(Color.parseColor("#1E293B"))
+                setPadding(12, 12, 12, 12)
+            }
+            spinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, actionLabels)
+            spinner.setSelection(actions.indexOf(GesturePrefs.getAction(this, gesture)))
+            spinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+                override fun onItemSelected(parent: AdapterView<*>?, view: View?, pos: Int, id: Long) {
+                    val chosenAction = actions[pos]
+                    (view as? TextView)?.setTextColor(
+                        if (chosenAction == GesturePrefs.FaceAction.NONE) Color.parseColor("#94A3B8")
+                        else Color.parseColor("#00E5FF")
+                    )
+                    if (isSyncingSpinners) return
+                    GesturePrefs.setAction(this@MainActivity, gesture, chosenAction)
+                    refreshRowHighlights()
+                }
+                override fun onNothingSelected(parent: AdapterView<*>?) = Unit
+            }
+            gestureTitles[gesture] = title
+            gestureSpinners[gesture] = spinner
+            target.addView(title)
+            if (gesture == GesturePrefs.FaceGesture.BLINK_BOTH || gesture == GesturePrefs.FaceGesture.EYES_LOOK_UP) {
+                val isB = gesture == GesturePrefs.FaceGesture.BLINK_BOTH
+                val ini = if (isB) GesturePrefs.getBlinkBothSec(this@MainActivity) else GesturePrefs.getEyesLookUpSec(this@MainActivity)
+                val pre = if (isB) "⏱️ Tiempo ojos cerrados:" else "⏱️ Tiempo mirando arriba:"
+                val tv = TextView(this@MainActivity).apply {
+                    text = "$pre ${ini}s (1s - 5s)"
+                    setTextColor(Color.parseColor("#38BDF8"))
+                    textSize = 12f
+                    setPadding((12 * dp).toInt(), (2 * dp).toInt(), 0, 0)
+                }
+                val sl = Slider(this@MainActivity).apply {
+                    valueFrom = 1f; valueTo = 5f; stepSize = 1f; value = ini.toFloat()
+                    addOnChangeListener { _, v, _ ->
+                        val sec = v.toInt()
+                        tv.text = "$pre ${sec}s (1s - 5s)"
+                        if (isB) GesturePrefs.setBlinkBothSec(this@MainActivity, sec) else GesturePrefs.setEyesLookUpSec(this@MainActivity, sec)
+                    }
+                }
+                target.addView(tv); target.addView(sl)
+            }
+            target.addView(spinner)
+        }
 
+        fun buildMasterModuleCard(modKey: String, modTitle: String, modSub: String, accentHex: String): LinearLayout {
+            val outer = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setBackgroundColor(Color.parseColor("#0B1120"))
+                setPadding((12 * dp).toInt(), (10 * dp).toInt(), (12 * dp).toInt(), (12 * dp).toInt())
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = (14 * dp).toInt() }
+            }
+            val topBar = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+            }
+            val bodyBox = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                visibility = View.VISIBLE
+                setPadding(0, (8 * dp).toInt(), 0, 0)
+            }
+            val titleCol = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                setOnClickListener {
+                    bodyBox.visibility = if (bodyBox.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+                }
+            }
+            titleCol.addView(TextView(this).apply {
+                text = modTitle
+                setTextColor(Color.parseColor(accentHex))
+                textSize = 14.5f
+                setTypeface(null, android.graphics.Typeface.BOLD)
+            })
+            titleCol.addView(TextView(this).apply {
+                text = modSub
+                setTextColor(Color.parseColor("#94A3B8"))
+                textSize = 11.5f
+            })
+            val masterSwitch = androidx.appcompat.widget.SwitchCompat(this).apply {
+                val initOn = GesturePrefs.isModuleEnabled(this@MainActivity, modKey)
+                isChecked = initOn
+                textSize = 12f
+                setPadding((14 * dp).toInt(), (5 * dp).toInt(), (12 * dp).toInt(), (5 * dp).toInt())
+                styleMasterPill(this, initOn)
+                setOnCheckedChangeListener { _, checked ->
+                    GesturePrefs.setModuleEnabled(this@MainActivity, modKey, checked)
+                    styleMasterPill(this, checked)
+                    FaceControlService.instance?.refreshActiveModules()
+                    refreshRowHighlights()
+                }
+            }
+            topBar.addView(titleCol); topBar.addView(masterSwitch)
+            outer.addView(topBar); outer.addView(bodyBox)
+            container.addView(outer)
+            return bodyBox
+        }
+        val faceMasterBody = buildMasterModuleCard("face", "📷 1. MOVIMIENTO FACIAL (7 Grupos) ▾", "Cabeza, ojos, sonrisa, boca y lengua • Toca para plegar", "#00E5FF")
         val categories = listOf(
             Triple("head_basic", "🧭 1. CABEZA: DIRECCIÓN BÁSICA", listOf(GesturePrefs.FaceGesture.HEAD_UP, GesturePrefs.FaceGesture.HEAD_DOWN, GesturePrefs.FaceGesture.HEAD_LEFT, GesturePrefs.FaceGesture.HEAD_RIGHT)),
             Triple("head_speed", "⚡ 2. CABEZA: VELOCIDAD (LENTO / RÁPIDO)", listOf(GesturePrefs.FaceGesture.HEAD_UP_SLOW, GesturePrefs.FaceGesture.HEAD_UP_FAST, GesturePrefs.FaceGesture.HEAD_DOWN_SLOW, GesturePrefs.FaceGesture.HEAD_DOWN_FAST)),
@@ -721,7 +846,7 @@ class MainActivity : AppCompatActivity() {
                 gravity = android.view.Gravity.CENTER_VERTICAL
                 setBackgroundColor(Color.parseColor("#0F172A"))
                 setPadding((10 * dp).toInt(), (8 * dp).toInt(), (10 * dp).toInt(), (8 * dp).toInt())
-                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = (14 * dp).toInt() }
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = (10 * dp).toInt() }
             }
             val catHeader = TextView(this).apply {
                 text = catTitle
@@ -729,123 +854,43 @@ class MainActivity : AppCompatActivity() {
                 textSize = 13f
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             }
-            fun stylePillToggle(btn: androidx.appcompat.widget.SwitchCompat, on: Boolean) {
-                btn.text = if (on) "ON" else "OFF"
-                btn.setTextColor(if (on) Color.parseColor("#062E22") else Color.parseColor("#CBD5E1"))
-                btn.background = android.graphics.drawable.GradientDrawable().apply {
-                    shape = android.graphics.drawable.GradientDrawable.RECTANGLE
-                    cornerRadius = 999f
-                    setColor(if (on) Color.parseColor("#10B981") else Color.parseColor("#1E293B"))
-                    setStroke((1.5f * dp).toInt(), if (on) Color.parseColor("#34D399") else Color.parseColor("#475569"))
-                }
-            }
             val catToggle = androidx.appcompat.widget.SwitchCompat(this).apply {
                 val initOn = GesturePrefs.isCategoryEnabled(this@MainActivity, catKey)
                 isChecked = initOn
                 textSize = 11.5f
                 setPadding((12 * dp).toInt(), (4 * dp).toInt(), (10 * dp).toInt(), (4 * dp).toInt())
-                stylePillToggle(this, initOn)
+                styleMasterPill(this, initOn)
                 setOnCheckedChangeListener { _, isChecked ->
                     GesturePrefs.setCategoryEnabled(this@MainActivity, catKey, isChecked)
-                    stylePillToggle(this, isChecked)
+                    styleMasterPill(this, isChecked)
                     refreshRowHighlights()
                 }
             }
-            headerRow.addView(catHeader)
-            headerRow.addView(catToggle)
-            container.addView(headerRow)
-
-            gesturesInCat.forEach { gesture ->
-                val title = TextView(this).apply {
-                    text = "⚪ ${gesture.label}"
-                    setTextColor(Color.parseColor("#94A3B8"))
-                    textSize = 13.5f
-                    setPadding((4 * dp).toInt(), (10 * dp).toInt(), 0, (4 * dp).toInt())
-                }
-                val spinner = Spinner(this).apply {
-                    setBackgroundColor(Color.parseColor("#1E293B"))
-                    setPadding(12, 12, 12, 12)
-                }
-                val adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, actionLabels)
-                spinner.adapter = adapter
-                spinner.setSelection(actions.indexOf(GesturePrefs.getAction(this, gesture)))
-
-                spinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
-                    override fun onItemSelected(parent: AdapterView<*>?, view: View?, pos: Int, id: Long) {
-                        val chosenAction = actions[pos]
-                        (view as? TextView)?.setTextColor(
-                            if (chosenAction == GesturePrefs.FaceAction.NONE) Color.parseColor("#94A3B8")
-                            else Color.parseColor("#00E5FF")
-                        )
-                        if (isSyncingSpinners) return
-                        GesturePrefs.setAction(this@MainActivity, gesture, chosenAction)
-
-                        if (chosenAction != GesturePrefs.FaceAction.NONE) {
-                            var movedFrom: String? = null
-                            isSyncingSpinners = true
-                            GesturePrefs.FaceGesture.values().forEach { other ->
-                                if (other != gesture && GesturePrefs.getAction(this@MainActivity, other) == chosenAction) {
-                                    GesturePrefs.setAction(this@MainActivity, other, GesturePrefs.FaceAction.NONE)
-                                    gestureSpinners[other]?.setSelection(0)
-                                    movedFrom = other.label
-                                }
-                            }
-                            isSyncingSpinners = false
-                            if (movedFrom != null) {
-                                Toast.makeText(
-                                    this@MainActivity,
-                                    "Acción movida desde '$movedFrom' (sin duplicados)",
-                                    Toast.LENGTH_SHORT
-                                ).show()
-                            }
-                        }
-                        refreshRowHighlights()
-                    }
-                    override fun onNothingSelected(parent: AdapterView<*>?) = Unit
-                }
-
-                gestureTitles[gesture] = title
-                gestureSpinners[gesture] = spinner
-                container.addView(title)
-                if (gesture == GesturePrefs.FaceGesture.BLINK_BOTH || gesture == GesturePrefs.FaceGesture.EYES_LOOK_UP) {
-                    val isB = gesture == GesturePrefs.FaceGesture.BLINK_BOTH
-                    val ini = if (isB) GesturePrefs.getBlinkBothSec(this@MainActivity) else GesturePrefs.getEyesLookUpSec(this@MainActivity)
-                    val pre = if (isB) "⏱️ Tiempo ojos cerrados:" else "⏱️ Tiempo mirando arriba:"
-                    val tv = TextView(this@MainActivity).apply { text = "$pre ${ini}s (1s - 5s)"; setTextColor(Color.parseColor("#38BDF8")); textSize = 12f; setPadding((12 * dp).toInt(), (2 * dp).toInt(), 0, 0) }
-                    val sl = Slider(this@MainActivity).apply { valueFrom = 1f; valueTo = 5f; stepSize = 1f; value = ini.toFloat(); addOnChangeListener { _, v, _ -> val sec = v.toInt(); tv.text = "$pre ${sec}s (1s - 5s)"; if (isB) GesturePrefs.setBlinkBothSec(this@MainActivity, sec) else GesturePrefs.setEyesLookUpSec(this@MainActivity, sec) } }
-                    container.addView(tv); container.addView(sl)
-                }
-                container.addView(spinner)
-            }
+            headerRow.addView(catHeader); headerRow.addView(catToggle)
+            faceMasterBody.addView(headerRow)
+            gesturesInCat.forEach { g -> addGestureRowTo(faceMasterBody, g) }
         }
+        val accelMasterBody = buildMasterModuleCard("accel", "📱 2. ACELERÓMETRO (Bajo Consumo) ▾", "Inclinación física del teléfono sin gastar batería", "#10B981")
+        val savedAccelDeg = GesturePrefs.getAccelAngleThreshold(this).toInt().coerceIn(10, 45).toFloat()
+        val tvAccelAngle = TextView(this).apply { text = "Grado de inclinación Acelerómetro: ${savedAccelDeg.toInt()}°"; setTextColor(Color.parseColor("#A7F3D0")); textSize = 12.5f }
+        val slAccelAngle = Slider(this).apply {
+            valueFrom = 10f; valueTo = 45f; stepSize = 1f; value = savedAccelDeg
+            addOnChangeListener { _, v, _ -> tvAccelAngle.text = "Grado de inclinación Acelerómetro: ${v.toInt()}°"; GesturePrefs.setAccelAngleThreshold(this@MainActivity, v) }
+        }
+        accelMasterBody.addView(tvAccelAngle); accelMasterBody.addView(slAccelAngle)
+        listOf(GesturePrefs.FaceGesture.ACCEL_TILT_FORWARD, GesturePrefs.FaceGesture.ACCEL_TILT_BACKWARD, GesturePrefs.FaceGesture.ACCEL_TILT_LEFT, GesturePrefs.FaceGesture.ACCEL_TILT_RIGHT, GesturePrefs.FaceGesture.ACCEL_SHAKE).forEach { g -> addGestureRowTo(accelMasterBody, g) }
+
+        val gyroMasterBody = buildMasterModuleCard("gyro", "🧭 3. GIROSCOPIO / ROTACIÓN (Alta Precisión) ▾", "Filtra vibraciones al caminar o viajar", "#F59E0B")
+        val savedGyroDeg = GesturePrefs.getGyroAngleThreshold(this).toInt().coerceIn(10, 45).toFloat()
+        val tvGyroAngle = TextView(this).apply { text = "Grado de rotación Giroscopio: ${savedGyroDeg.toInt()}°"; setTextColor(Color.parseColor("#FDE68A")); textSize = 12.5f }
+        val slGyroAngle = Slider(this).apply {
+            valueFrom = 10f; valueTo = 45f; stepSize = 1f; value = savedGyroDeg
+            addOnChangeListener { _, v, _ -> tvGyroAngle.text = "Grado de rotación Giroscopio: ${v.toInt()}°"; GesturePrefs.setGyroAngleThreshold(this@MainActivity, v) }
+        }
+        gyroMasterBody.addView(tvGyroAngle); gyroMasterBody.addView(slGyroAngle)
+        listOf(GesturePrefs.FaceGesture.GYRO_PITCH_UP, GesturePrefs.FaceGesture.GYRO_PITCH_DOWN, GesturePrefs.FaceGesture.GYRO_ROLL_LEFT, GesturePrefs.FaceGesture.GYRO_ROLL_RIGHT, GesturePrefs.FaceGesture.GYRO_TWIST_LEFT, GesturePrefs.FaceGesture.GYRO_TWIST_RIGHT).forEach { g -> addGestureRowTo(gyroMasterBody, g) }
 
         refreshRowHighlights()
-
-        val btnDisableHeadOnly = MaterialButton(this).apply {
-            text = "SOLO OJOS Y BOCA (DESACTIVAR CABEZA)"
-            textSize = 12.5f
-            cornerRadius = (12 * dp).toInt()
-            setBackgroundColor(Color.parseColor("#0369A1"))
-            setTextColor(Color.WHITE)
-            val lp = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = (18 * dp).toInt() }
-            layoutParams = lp
-            setOnClickListener {
-                isSyncingSpinners = true
-                GesturePrefs.FaceGesture.values().forEach { g ->
-                    if (g.name.startsWith("HEAD_") || g.name.startsWith("TILT_")) {
-                        GesturePrefs.setAction(this@MainActivity, g, GesturePrefs.FaceAction.NONE)
-                        gestureSpinners[g]?.setSelection(0)
-                    }
-                }
-                isSyncingSpinners = false
-                refreshRowHighlights()
-                Toast.makeText(this@MainActivity, "Gestos de cabeza desactivados (solo ojos/boca activos)", Toast.LENGTH_SHORT).show()
-            }
-        }
-        container.addView(btnDisableHeadOnly)
 
         val btnClearAll = MaterialButton(this).apply {
             text = "LIMPIAR TODOS LOS GESTOS (DESACTIVAR TODO)"
@@ -853,11 +898,7 @@ class MainActivity : AppCompatActivity() {
             cornerRadius = (12 * dp).toInt()
             setBackgroundColor(Color.parseColor("#334155"))
             setTextColor(Color.parseColor("#FCA5A5"))
-            val lp = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = (18 * dp).toInt() }
-            layoutParams = lp
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = (18 * dp).toInt() }
             setOnClickListener {
                 isSyncingSpinners = true
                 GesturePrefs.FaceGesture.values().forEach { g ->
@@ -877,17 +918,11 @@ class MainActivity : AppCompatActivity() {
             cornerRadius = (12 * dp).toInt()
             setBackgroundColor(Color.parseColor("#10B981"))
             setTextColor(Color.parseColor("#0F172A"))
-            val lp = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                (52 * dp).toInt()
-            ).apply { topMargin = (10 * dp).toInt() }
-            layoutParams = lp
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, (52 * dp).toInt()).apply { topMargin = (10 * dp).toInt() }
             setOnClickListener {
                 gestureSpinners.forEach { (gesture, sp) ->
                     val pos = sp.selectedItemPosition
-                    if (pos in actions.indices) {
-                        GesturePrefs.setAction(this@MainActivity, gesture, actions[pos])
-                    }
+                    if (pos in actions.indices) GesturePrefs.setAction(this@MainActivity, gesture, actions[pos])
                 }
                 findViewById<Slider?>(R.id.sliderAngle)?.let { GesturePrefs.setAngleThreshold(this@MainActivity, it.value) }
                 findViewById<Slider?>(R.id.sliderCooldown)?.let { GesturePrefs.setCooldownMs(this@MainActivity, it.value.toLong()) }
