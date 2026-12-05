@@ -26,8 +26,11 @@ object GesturePrefs {
         TILT_RIGHT("gesture_tilt_right", "Cabeza: Inclinar Derecha", FaceAction.SHORT_RIGHT),
         BLINK_BOTH("gesture_blink_both", "Ojos: Parpadeo Sostenido (Ambos)", FaceAction.NONE),
         BLINK_BOTH_1S("gesture_blink_both_1s", "Ojos: Parpadeo Sostenido 1 Seg (Ambos)", FaceAction.NONE),
+        BLINK_BOTH_1_5S("gesture_blink_both_1_5s", "Ojos: Parpadeo Sostenido 1.5 Seg (Ambos)", FaceAction.NONE),
         BLINK_BOTH_2S("gesture_blink_both_2s", "Ojos: Parpadeo Sostenido 2 Seg (Ambos)", FaceAction.NONE),
+        BLINK_BOTH_2_5S("gesture_blink_both_2_5s", "Ojos: Parpadeo Sostenido 2.5 Seg (Ambos)", FaceAction.NONE),
         BLINK_BOTH_3S("gesture_blink_both_3s", "Ojos: Parpadeo Sostenido 3 Seg (Ambos)", FaceAction.NONE),
+        BLINK_BOTH_3_5S("gesture_blink_both_3_5s", "Ojos: Parpadeo Sostenido 3.5 Seg (Ambos)", FaceAction.NONE),
         BLINK_BOTH_4S("gesture_blink_both_4s", "Ojos: Parpadeo Sostenido 4 Seg (Ambos)", FaceAction.NONE),
         WINK_LEFT("gesture_wink_left", "Ojos: Guiño Ojo Izquierdo", FaceAction.NONE),
         WINK_RIGHT("gesture_wink_right", "Ojos: Guiño Ojo Derecho", FaceAction.NONE),
@@ -169,6 +172,16 @@ object GesturePrefs {
     fun setMouthSensitivity(ctx: Context, ratio: Float) {
         ctx.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE).edit()
             .putFloat("mouth_sensitivity", ratio)
+            .apply()
+    }
+
+    fun getEyeCloseThreshold(ctx: Context): Float =
+        ctx.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            .getFloat("eye_close_threshold", 0.40f)
+
+    fun setEyeCloseThreshold(ctx: Context, prob: Float) {
+        ctx.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE).edit()
+            .putFloat("eye_close_threshold", prob)
             .apply()
     }
 

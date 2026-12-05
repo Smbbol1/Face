@@ -44,6 +44,10 @@ class FaceControlService : AccessibilityService(), LifecycleOwner {
     private var prevPitch = 0f
     private var prevPitchTimeMs = 0L
     private var blinkStartMs = 0L
+    private var lastEyeClosedSeenMs = 0L
+    private var eyesClosedState = false
+    private var lastAnnouncedSec = 0
+    private var timedBlinkFired = false
     private var tongueWasActive = false
     private var lastTongueEndMs = 0L
     private var pendingSingleTongueRunnable: Runnable? = null
@@ -425,36 +429,68 @@ class FaceControlService : AccessibilityService(), LifecycleOwner {
         }
         liveMouthOpen = mouthIsOpenNow
 
-        val bothClosedNow = leftOpen < 0.20f && rightOpen < 0.20f
+        val eyeThresh = GesturePrefs.getEyeCloseThreshold(this)
+        val avgEyeOpen = (leftOpen + rightOpen) * 0.5f
+        val rawEyesClosed = if (eyesClosedState) {
+            avgEyeOpen < (eyeThresh + 0.14f) && leftOpen < (eyeThresh + 0.20f) && rightOpen < (eyeThresh + 0.20f)
+        } else {
+            avgEyeOpen < eyeThresh && leftOpen < (eyeThresh + 0.06f) && rightOpen < (eyeThresh + 0.06f)
+        }
+        if (rawEyesClosed) {
+            lastEyeClosedSeenMs = now
+            eyesClosedState = true
+        } else if (eyesClosedState && (now - lastEyeClosedSeenMs) > 220L) {
+            eyesClosedState = false
+        }
+        val bothClosedNow = eyesClosedState
         var timedBlinkGesture: GesturePrefs.FaceGesture? = null
-        val hasTimedBlink = listOf(
-            GesturePrefs.FaceGesture.BLINK_BOTH_1S,
-            GesturePrefs.FaceGesture.BLINK_BOTH_2S,
-            GesturePrefs.FaceGesture.BLINK_BOTH_3S,
-            GesturePrefs.FaceGesture.BLINK_BOTH_4S
-        ).any { GesturePrefs.getAction(this, it) != GesturePrefs.FaceAction.NONE }
+        val act1s = GesturePrefs.getAction(this, GesturePrefs.FaceGesture.BLINK_BOTH_1S) != GesturePrefs.FaceAction.NONE
+        val act1_5s = GesturePrefs.getAction(this, GesturePrefs.FaceGesture.BLINK_BOTH_1_5S) != GesturePrefs.FaceAction.NONE
+        val act2s = GesturePrefs.getAction(this, GesturePrefs.FaceGesture.BLINK_BOTH_2S) != GesturePrefs.FaceAction.NONE
+        val act2_5s = GesturePrefs.getAction(this, GesturePrefs.FaceGesture.BLINK_BOTH_2_5S) != GesturePrefs.FaceAction.NONE
+        val act3s = GesturePrefs.getAction(this, GesturePrefs.FaceGesture.BLINK_BOTH_3S) != GesturePrefs.FaceAction.NONE
+        val act3_5s = GesturePrefs.getAction(this, GesturePrefs.FaceGesture.BLINK_BOTH_3_5S) != GesturePrefs.FaceAction.NONE
+        val act4s = GesturePrefs.getAction(this, GesturePrefs.FaceGesture.BLINK_BOTH_4S) != GesturePrefs.FaceAction.NONE
+        val hasTimedBlink = pilotTestActive || act1s || act1_5s || act2s || act2_5s || act3s || act3_5s || act4s
 
         if (bothClosedNow) {
-            if (blinkStartMs == 0L) blinkStartMs = now
+            if (blinkStartMs == 0L) {
+                blinkStartMs = now
+                lastAnnouncedSec = 0
+                timedBlinkFired = false
+            }
             val heldMs = now - blinkStartMs
-            if (hasTimedBlink && heldMs >= 4000L &&
-                GesturePrefs.getAction(this, GesturePrefs.FaceGesture.BLINK_BOTH_4S) != GesturePrefs.FaceAction.NONE
-            ) {
+            val currentHalfStep = (heldMs / 500L).toInt()
+            if (hasTimedBlink && currentHalfStep in 2..8 && currentHalfStep > lastAnnouncedSec) {
+                lastAnnouncedSec = currentHalfStep
+                val secLabel = if (currentHalfStep % 2 == 0) "${currentHalfStep / 2}s" else "${currentHalfStep / 2}.5"
+                overlayManager.updateDirection(secLabel, true)
+                playEyeTickFeedback(currentHalfStep)
+            }
+            if (hasTimedBlink && !timedBlinkFired && heldMs >= 4000L && (pilotTestActive || act4s)) {
                 timedBlinkGesture = GesturePrefs.FaceGesture.BLINK_BOTH_4S
-                blinkStartMs = now + 10000L
+                timedBlinkFired = true
             }
         } else {
-            if (blinkStartMs in 1L..now && hasTimedBlink) {
-                val closedDuration = now - blinkStartMs
+            if (blinkStartMs > 0L && !timedBlinkFired && hasTimedBlink) {
+                val closedDuration = (lastEyeClosedSeenMs - blinkStartMs).coerceAtLeast(now - blinkStartMs - 150L)
                 timedBlinkGesture = when {
-                    closedDuration >= 4000L -> GesturePrefs.FaceGesture.BLINK_BOTH_4S
-                    closedDuration >= 3000L -> GesturePrefs.FaceGesture.BLINK_BOTH_3S
-                    closedDuration >= 2000L -> GesturePrefs.FaceGesture.BLINK_BOTH_2S
-                    closedDuration >= 1000L -> GesturePrefs.FaceGesture.BLINK_BOTH_1S
+                    closedDuration >= 4000L && (pilotTestActive || act4s) -> GesturePrefs.FaceGesture.BLINK_BOTH_4S
+                    closedDuration >= 3500L && (pilotTestActive || act3_5s) -> GesturePrefs.FaceGesture.BLINK_BOTH_3_5S
+                    closedDuration >= 3000L && (pilotTestActive || act3s) -> GesturePrefs.FaceGesture.BLINK_BOTH_3S
+                    closedDuration >= 2500L && (pilotTestActive || act2_5s) -> GesturePrefs.FaceGesture.BLINK_BOTH_2_5S
+                    closedDuration >= 2000L && (pilotTestActive || act2s) -> GesturePrefs.FaceGesture.BLINK_BOTH_2S
+                    closedDuration >= 1500L && (pilotTestActive || act1_5s) -> GesturePrefs.FaceGesture.BLINK_BOTH_1_5S
+                    closedDuration >= 950L && (pilotTestActive || act1s) -> GesturePrefs.FaceGesture.BLINK_BOTH_1S
                     else -> null
                 }
             }
+            if (lastAnnouncedSec > 0) {
+                overlayManager.updateDirection("●", false)
+            }
             blinkStartMs = 0L
+            lastAnnouncedSec = 0
+            timedBlinkFired = false
         }
         val sustainedBlink = !hasTimedBlink && bothClosedNow && blinkStartMs > 0L && (now - blinkStartMs) >= blinkHoldRequired
         val tongueRawNow = mouthGapRatio in (mouthThresh * 0.65f)..(mouthThresh * 1.45f) &&
@@ -494,27 +530,28 @@ class FaceControlService : AccessibilityService(), LifecycleOwner {
         val hasDownFast = GesturePrefs.getAction(this, GesturePrefs.FaceGesture.HEAD_DOWN_FAST) != GesturePrefs.FaceAction.NONE
         val hasDownSlow = GesturePrefs.getAction(this, GesturePrefs.FaceGesture.HEAD_DOWN_SLOW) != GesturePrefs.FaceAction.NONE
 
+        val blockHead = cursorActive || mouthIsOpenNow || bothClosedNow
         val detected: GesturePrefs.FaceGesture? = when {
             timedBlinkGesture != null -> timedBlinkGesture
             sustainedBlink -> GesturePrefs.FaceGesture.BLINK_BOTH
-            leftOpen < 0.20f && rightOpen > 0.70f -> GesturePrefs.FaceGesture.WINK_LEFT
-            rightOpen < 0.20f && leftOpen > 0.70f -> GesturePrefs.FaceGesture.WINK_RIGHT
+            !bothClosedNow && leftOpen < 0.25f && rightOpen > 0.68f -> GesturePrefs.FaceGesture.WINK_LEFT
+            !bothClosedNow && rightOpen < 0.25f && leftOpen > 0.68f -> GesturePrefs.FaceGesture.WINK_RIGHT
             mouthGapRatio > (mouthThresh * 1.85f) -> GesturePrefs.FaceGesture.MOUTH_WIDE_OPEN
             mouthGapRatio > mouthThresh -> GesturePrefs.FaceGesture.MOUTH_OPEN
             mouthGapRatio < 0.010f && lipThicknessRatio < 0.040f -> GesturePrefs.FaceGesture.LIPS_PRESSED
             smileProb > 0.90f -> GesturePrefs.FaceGesture.BIG_SMILE
             smileProb > 0.68f -> GesturePrefs.FaceGesture.SMILE
             leftOpen > 0.97f && rightOpen > 0.97f -> GesturePrefs.FaceGesture.EYES_WIDE
-            !cursorActive && !mouthIsOpenNow && pitch > diagThresh && yaw > diagThresh -> GesturePrefs.FaceGesture.HEAD_UP_LEFT
-            !cursorActive && !mouthIsOpenNow && pitch > diagThresh && yaw < -diagThresh -> GesturePrefs.FaceGesture.HEAD_UP_RIGHT
-            !cursorActive && !mouthIsOpenNow && pitch < -diagThresh && yaw > diagThresh -> GesturePrefs.FaceGesture.HEAD_DOWN_LEFT
-            !cursorActive && !mouthIsOpenNow && pitch < -diagThresh && yaw < -diagThresh -> GesturePrefs.FaceGesture.HEAD_DOWN_RIGHT
-            !cursorActive && !mouthIsOpenNow && pitch > threshold && hasUpFast && pitchSpeed >= fastSpeedThresh -> GesturePrefs.FaceGesture.HEAD_UP_FAST
-            !cursorActive && !mouthIsOpenNow && pitch > threshold && hasUpSlow && pitchSpeed < fastSpeedThresh -> GesturePrefs.FaceGesture.HEAD_UP_SLOW
-            !cursorActive && !mouthIsOpenNow && pitch > threshold -> GesturePrefs.FaceGesture.HEAD_UP
-            !cursorActive && !mouthIsOpenNow && pitch < -threshold && hasDownFast && pitchSpeed >= fastSpeedThresh -> GesturePrefs.FaceGesture.HEAD_DOWN_FAST
-            !cursorActive && !mouthIsOpenNow && pitch < -threshold && hasDownSlow && pitchSpeed < fastSpeedThresh -> GesturePrefs.FaceGesture.HEAD_DOWN_SLOW
-            !cursorActive && !mouthIsOpenNow && pitch < -threshold -> GesturePrefs.FaceGesture.HEAD_DOWN
+            !blockHead && pitch > diagThresh && yaw > diagThresh -> GesturePrefs.FaceGesture.HEAD_UP_LEFT
+            !blockHead && pitch > diagThresh && yaw < -diagThresh -> GesturePrefs.FaceGesture.HEAD_UP_RIGHT
+            !blockHead && pitch < -diagThresh && yaw > diagThresh -> GesturePrefs.FaceGesture.HEAD_DOWN_LEFT
+            !blockHead && pitch < -diagThresh && yaw < -diagThresh -> GesturePrefs.FaceGesture.HEAD_DOWN_RIGHT
+            !blockHead && pitch > threshold && hasUpFast && pitchSpeed >= fastSpeedThresh -> GesturePrefs.FaceGesture.HEAD_UP_FAST
+            !blockHead && pitch > threshold && hasUpSlow && pitchSpeed < fastSpeedThresh -> GesturePrefs.FaceGesture.HEAD_UP_SLOW
+            !blockHead && pitch > threshold -> GesturePrefs.FaceGesture.HEAD_UP
+            !blockHead && pitch < -threshold && hasDownFast && pitchSpeed >= fastSpeedThresh -> GesturePrefs.FaceGesture.HEAD_DOWN_FAST
+            !blockHead && pitch < -threshold && hasDownSlow && pitchSpeed < fastSpeedThresh -> GesturePrefs.FaceGesture.HEAD_DOWN_SLOW
+            !blockHead && pitch < -threshold -> GesturePrefs.FaceGesture.HEAD_DOWN
             !cursorActive && yaw > threshold + 4f -> GesturePrefs.FaceGesture.HEAD_LEFT
             !cursorActive && yaw < -(threshold + 4f) -> GesturePrefs.FaceGesture.HEAD_RIGHT
             roll > threshold + 3f -> GesturePrefs.FaceGesture.TILT_LEFT
@@ -561,7 +598,11 @@ class FaceControlService : AccessibilityService(), LifecycleOwner {
             pendingHeadStartMs = 0L
         }
 
+        val closedSecTxt = if (bothClosedNow && blinkStartMs > 0L) {
+            String.format("Ojos cerrados: %.1fs", (now - blinkStartMs) / 1000f)
+        } else null
         val liveLabel = confirmedGesture?.label
+            ?: closedSecTxt
             ?: if (isHeadMove && !headGestureArmed) "Regresa cabeza al centro (0°)"
             else if (isHeadMove) "Confirmando gesto..."
             else if (mouthIsOpenNow) "Boca Abierta"
@@ -569,6 +610,26 @@ class FaceControlService : AccessibilityService(), LifecycleOwner {
         onLiveTelemetryListener?.invoke(mouthIsOpenNow, pitch, pitchSpeed, liveReactionMs, "$avatarPose|$liveLabel")
 
         if (confirmedGesture != null) triggerDetectedGesture(confirmedGesture, now)
+    }
+
+    private fun playEyeTickFeedback(halfStep: Int) {
+        try {
+            val isHalf = (halfStep % 2 != 0)
+            val tone = if (isHalf) {
+                android.media.ToneGenerator.TONE_PROP_NACK
+            } else {
+                when (halfStep / 2) {
+                    1 -> android.media.ToneGenerator.TONE_PROP_BEEP
+                    2 -> android.media.ToneGenerator.TONE_PROP_BEEP2
+                    3 -> android.media.ToneGenerator.TONE_PROP_ACK
+                    else -> android.media.ToneGenerator.TONE_PROP_PROMPT
+                }
+            }
+            val durationMs = if (isHalf) 55 else 115
+            val tg = android.media.ToneGenerator(android.media.AudioManager.STREAM_NOTIFICATION, 75)
+            tg.startTone(tone, durationMs)
+            uiHandler.postDelayed({ try { tg.release() } catch (_: Exception) {} }, 180L)
+        } catch (_: Exception) {}
     }
 
     private fun triggerDetectedGesture(detected: GesturePrefs.FaceGesture, now: Long) {
@@ -593,8 +654,11 @@ class FaceControlService : AccessibilityService(), LifecycleOwner {
             GesturePrefs.FaceGesture.TILT_RIGHT -> "↷"
             GesturePrefs.FaceGesture.BLINK_BOTH,
             GesturePrefs.FaceGesture.BLINK_BOTH_1S,
+            GesturePrefs.FaceGesture.BLINK_BOTH_1_5S,
             GesturePrefs.FaceGesture.BLINK_BOTH_2S,
+            GesturePrefs.FaceGesture.BLINK_BOTH_2_5S,
             GesturePrefs.FaceGesture.BLINK_BOTH_3S,
+            GesturePrefs.FaceGesture.BLINK_BOTH_3_5S,
             GesturePrefs.FaceGesture.BLINK_BOTH_4S -> "◉"
             GesturePrefs.FaceGesture.WINK_LEFT -> "◐"
             GesturePrefs.FaceGesture.WINK_RIGHT -> "◑"

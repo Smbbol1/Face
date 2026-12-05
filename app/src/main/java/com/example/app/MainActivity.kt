@@ -54,11 +54,14 @@ class MainActivity : AppCompatActivity() {
         Pair("HEAD_DOWN_FAST", "Paso 5/12: Baja la cabeza RÁPIDO"),
         Pair("HEAD_LEFT", "Paso 6/12: Gira cabeza a la IZQUIERDA"),
         Pair("HEAD_RIGHT", "Paso 7/12: Gira cabeza a la DERECHA"),
-        Pair("TILT", "Paso 8/12: Inclina la cabeza a un lado"),
-        Pair("BLINK", "Paso 9/12: Cierra ambos ojos (Parpadeo)"),
-        Pair("SMILE", "Paso 10/12: Haz una SONRISA"),
-        Pair("TONGUE_ONCE", "Paso 11/12: Saca la lengua 1 VEZ"),
-        Pair("TONGUE_DOUBLE", "Paso 12/12: Saca la lengua 2 VECES seguidas")
+        Pair("BLINK_1S", "Paso 8/15: Cierra ojos 1 SEGUNDO (1 beep)"),
+        Pair("BLINK_2S", "Paso 9/15: Cierra ojos 2 SEGUNDOS (2 beeps)"),
+        Pair("BLINK_3S", "Paso 10/15: Cierra ojos 3 SEGUNDOS (3 beeps)"),
+        Pair("BLINK_4S", "Paso 11/15: Cierra ojos 4 SEGUNDOS (4 beeps)"),
+        Pair("TILT", "Paso 12/15: Inclina la cabeza a un lado"),
+        Pair("SMILE", "Paso 13/15: Haz una SONRISA"),
+        Pair("TONGUE_ONCE", "Paso 14/15: Saca la lengua 1 VEZ"),
+        Pair("TONGUE_DOUBLE", "Paso 15/15: Saca la lengua 2 VECES seguidas")
     )
     private val auditHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private val auditTicker = object : Runnable {
@@ -413,7 +416,7 @@ class MainActivity : AppCompatActivity() {
         parent.addView(stepTitleView)
 
         val okBtn = MaterialButton(this).apply {
-            text = "OK — SIGUIENTE PASO (1/12)"
+            text = "OK — SIGUIENTE PASO (1/15)"
             textSize = 13f
             cornerRadius = (12 * dp).toInt()
             setBackgroundColor(Color.parseColor("#334155"))
@@ -513,6 +516,22 @@ class MainActivity : AppCompatActivity() {
         }
         parent.addView(tvMouth); parent.addView(slMouth)
 
+        val rawEyePct = (GesturePrefs.getEyeCloseThreshold(this) * 100f).toInt().coerceIn(25, 60)
+        val curEyePct = 25 + (((rawEyePct - 25) / 5) * 5)
+        val tvEyeClose = TextView(this).apply {
+            text = "Sensibilidad cierre de ojos: $curEyePct% (mayor = más fácil)"
+            setTextColor(Color.parseColor("#38BDF8"))
+            setPadding(0, (10 * dp).toInt(), 0, 0)
+        }
+        val slEyeClose = Slider(this).apply {
+            valueFrom = 25f; valueTo = 60f; stepSize = 5f; value = curEyePct.toFloat()
+            addOnChangeListener { _, v, _ ->
+                tvEyeClose.text = "Sensibilidad cierre de ojos: ${v.toInt()}% (mayor = más fácil)"
+                GesturePrefs.setEyeCloseThreshold(this@MainActivity, v / 100f)
+            }
+        }
+        parent.addView(tvEyeClose); parent.addView(slEyeClose)
+
         val rawBlink = GesturePrefs.getBlinkHoldMs(this).toInt().coerceIn(120, 700)
         val curBlink = 120 + (((rawBlink - 120) / 20) * 20)
         val tvBlink = TextView(this).apply {
@@ -585,6 +604,10 @@ class MainActivity : AppCompatActivity() {
             "HEAD_DOWN_FAST" -> pose == "DOWN" && speedDegSec >= fastThresh
             "HEAD_LEFT" -> pose == "LEFT"
             "HEAD_RIGHT" -> pose == "RIGHT"
+            "BLINK_1S" -> label.contains("1 Seg", ignoreCase = true)
+            "BLINK_2S" -> label.contains("2 Seg", ignoreCase = true)
+            "BLINK_3S" -> label.contains("3 Seg", ignoreCase = true)
+            "BLINK_4S" -> label.contains("4 Seg", ignoreCase = true)
             "TILT" -> pose == "TILT_L" || pose == "TILT_R"
             "BLINK" -> pose == "BLINK"
             "SMILE" -> pose == "SMILE"
@@ -708,8 +731,11 @@ class MainActivity : AppCompatActivity() {
             "👁️ 4. OJOS Y SONRISA" to listOf(
                 GesturePrefs.FaceGesture.BLINK_BOTH,
                 GesturePrefs.FaceGesture.BLINK_BOTH_1S,
+                GesturePrefs.FaceGesture.BLINK_BOTH_1_5S,
                 GesturePrefs.FaceGesture.BLINK_BOTH_2S,
+                GesturePrefs.FaceGesture.BLINK_BOTH_2_5S,
                 GesturePrefs.FaceGesture.BLINK_BOTH_3S,
+                GesturePrefs.FaceGesture.BLINK_BOTH_3_5S,
                 GesturePrefs.FaceGesture.BLINK_BOTH_4S,
                 GesturePrefs.FaceGesture.WINK_LEFT,
                 GesturePrefs.FaceGesture.WINK_RIGHT,
@@ -797,6 +823,32 @@ class MainActivity : AppCompatActivity() {
         }
 
         refreshRowHighlights()
+
+        val btnDisableHeadOnly = MaterialButton(this).apply {
+            text = "SOLO OJOS Y BOCA (DESACTIVAR CABEZA)"
+            textSize = 12.5f
+            cornerRadius = (12 * dp).toInt()
+            setBackgroundColor(Color.parseColor("#0369A1"))
+            setTextColor(Color.WHITE)
+            val lp = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = (18 * dp).toInt() }
+            layoutParams = lp
+            setOnClickListener {
+                isSyncingSpinners = true
+                GesturePrefs.FaceGesture.values().forEach { g ->
+                    if (g.name.startsWith("HEAD_") || g.name.startsWith("TILT_")) {
+                        GesturePrefs.setAction(this@MainActivity, g, GesturePrefs.FaceAction.NONE)
+                        gestureSpinners[g]?.setSelection(0)
+                    }
+                }
+                isSyncingSpinners = false
+                refreshRowHighlights()
+                Toast.makeText(this@MainActivity, "Gestos de cabeza desactivados (solo ojos/boca activos)", Toast.LENGTH_SHORT).show()
+            }
+        }
+        container.addView(btnDisableHeadOnly)
 
         val btnClearAll = MaterialButton(this).apply {
             text = "LIMPIAR TODOS LOS GESTOS (DESACTIVAR TODO)"
